@@ -379,7 +379,7 @@ async function credits() {
 const FIELDS = [
   ['min_plan_price_naira', 'Minimum plan price (₦)', 'number'], ['max_plan_price_naira', 'Maximum plan price (₦)', 'number'],
   ['max_plan_validity_days', 'Maximum plan duration (days)', 'number'], ['max_plan_sessions', 'Maximum sessions per plan', 'number'],
-  ['credit_expiry_days', 'Credit expiry (days)', 'number'], ['plan_refund_policy', 'Unused plan sessions', 'select'],
+  ['credit_expiry_days', 'Credit expiry (days)', 'number'],
   ['credit_on_missed_session', 'If a customer misses a paid session (no-show or late cancel), they get 1 credit', 'checkbox'],
 ];
 async function rules() {
