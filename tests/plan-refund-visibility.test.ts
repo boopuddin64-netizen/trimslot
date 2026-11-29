@@ -59,3 +59,12 @@ test('the Reports screen is the one that draws the plan refund card (no later ov
   assert.ok(/Object\.assign\(ROUTES,\s*\{[^}]*\breports\b/.test(admin2), 'admin2.js registers the Reports route');
   assert.ok(/planRefundsCard\(\);/.test(admin2), 'the Reports screen draws the plan refund card');
 });
+
+test('the admin payment card shows the refund amount, and the forwarding message does not say money was sent', () => {
+  const root = path.join(__dirname, '..');
+  const admin3 = fs.readFileSync(path.join(root, 'public', 'admin3.js'), 'utf8');
+  const plan = fs.readFileSync(path.join(root, 'src', 'planRefunds.ts'), 'utf8');
+  assert.ok(admin3.includes("'Refund for this payment'"), 'the payment card shows the refund amount');
+  assert.ok(!/Plan refund sent on/.test(plan), 'a forwarded request is not described as sent');
+  assert.ok(/Plan refund forwarded/.test(plan), 'the forwarded message says it was forwarded');
+});

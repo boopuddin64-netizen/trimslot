@@ -98,7 +98,7 @@ export async function forwardPlanBalanceRefund(db: Db, requestId: number, adminI
     const amount = naira(r.amount_kobo);
     await notify(t, await partyUser(t, p, otherRole(r.requested_role)), 'PLAN_REFUND_FORWARDED', 'Plan refund to agree',
       `TrimSlot asks you to agree to cancel "${p.plan_name}" and refund ${amount} for the unused sessions. Open the plan to accept or decline. Nothing is refunded until you both agree and TrimSlot approves it.`);
-    await notify(t, await partyUser(t, p, r.requested_role), 'PLAN_REFUND_FORWARDED', 'Plan refund sent on', `TrimSlot sent your refund request for "${p.plan_name}" to ${other(r.requested_role)}.`);
+    await notify(t, await partyUser(t, p, r.requested_role), 'PLAN_REFUND_FORWARDED', 'Plan refund forwarded', `TrimSlot forwarded your refund request for "${p.plan_name}" to ${other(r.requested_role)}. Nothing is refunded until they agree and TrimSlot approves it.`);
     await audit(t, null, { id: adminId, role: 'admin' }, 'ADMIN_PLAN_REFUND_FORWARDED', { request_id: r.id, purchase_id: p.id, amount_kobo: r.amount_kobo });
     return { id: r.id, status: 'FORWARDED' };
   });
