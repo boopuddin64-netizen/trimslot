@@ -306,7 +306,11 @@ document.addEventListener('click', (e) => {
 });
 
 /* ---------------------------------------------------------------- payment drawer */
-const payMoney = (p) => {
+const payRefundRows = (p) => p.refund_amount_kobo
+  ? kvr('Refund for this payment', naira(p.refund_amount_kobo)) + kvr('Refund status', String(p.refund_status || '-').replace(/_/g, ' ').toLowerCase())
+  : '';
+const payMoney = (p) => payMoneyRows(p) + payRefundRows(p);
+const payMoneyRows = (p) => {
   const ps = p.ps_fee_actual_kobo != null ? p.ps_fee_actual_kobo : p.ps_fee_est_kobo;
   if (p.price_kobo == null) return kvr('Amount', naira(p.amount_kobo)) + (p.gateway_fee_kobo ? kvr('Paystack fee (customer paid)', naira(p.gateway_fee_kobo)) : '') + kvr('Platform fee', naira(p.fee_kobo));
   return kvr('Price', naira(p.price_kobo)) + kvr('Booking fee (customer share)', naira(p.booking_fee_kobo)) + kvr('Total charged', naira(p.amount_kobo))
