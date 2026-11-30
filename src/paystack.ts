@@ -177,7 +177,7 @@ async function startCheckoutInner(db: Db, o: { reference: string; bd: FeeBreakdo
       // would override/conflict with the multi-split fee allocation.
       payload.split = {
         type: 'flat',
-        bearer_type: 'all',
+        bearer_type: 'account',
         subaccounts: [{ subaccount, share: Math.max(0, bd.payout_kobo - netted) }],
       };
     }
