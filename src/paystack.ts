@@ -378,6 +378,9 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
   await db.query(`UPDATE payments SET paystack_refund_id=$2, refund_sent_kobo=$3 WHERE id=$1`, [claim.id, paystackRefundId, net])
     .catch((e) => logger.warn('refund_id_save_failed', { ref: reference, err: String(e?.message).slice(0, 120) }));
   if (!paystackRefundId && !config.mockMode) logger.warn('refund_id_missing', { ref: reference });
+  await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, gross_kobo, ps_fee_kobo, amount_kobo, note) VALUES ($1,$2,'SENT',$3,$4,$5,$6,$7)`,
+    [claim.id, reference, paystackRefundId, gross, claim.ps_fee_kobo ?? 0, net, partial ? 'plan balance refund' : null])
+    .catch((e) => logger.warn('refund_ledger_sent_failed', { ref: reference, err: String(e?.message).slice(0, 120) }));
   // The money is on its way. Giving back the commission the payment had settled must not undo that, so a failure here is logged, not turned into a second refund.
   if (claim.refund_reason === MISMATCH_REASON && (claim.booking_id || claim.plan_purchase_id)) await notifyMismatchRefund(db, claim, 'asked').catch(() => {});
   // A partial balance refund keeps the commission on the sessions that were used, so the netting is not reversed for it (open question for the owner).
@@ -400,6 +403,19 @@ export async function recordPaymentEvent(db: Db, e: { source: 'WEBHOOK' | 'CALLB
     [e.source, key, e.eventType, e.reference, e.signatureValid, e.payload.slice(0, e.signatureValid === false ? 1000 : 20000), e.result]);
 }
 
+/** Refunds still REFUND_REQUESTED two hours after we sent them (the webhook may have been missed) are checked with Paystack.
+ *  Only a processed refund is confirmed here; anything else waits for the webhook or the next check. Never marks a failure. */
+export async function settleStuckRefunds(db: Db): Promise<{ checked: number; confirmed: number; waiting_without_id: number }> {
+  const rows = await db.many<{ paystack_refund_id: string }>(`SELECT paystack_refund_id::text FROM payments WHERE refund_status='REFUND_REQUESTED' AND paystack_refund_id IS NOT NULL AND refund_requested_at < now() - interval '2 hours' ORDER BY refund_requested_at LIMIT 20`);
+  let confirmed = 0;
+  for (const row of rows) {
+    const r = await applyRefundEvent(db, 'refund.processed', { id: row.paystack_refund_id }).catch(() => 'refund_unverified');
+    if (r === 'refund_confirmed') confirmed++;
+  }
+  const missing = await db.maybeOne<{ n: number }>(`SELECT COUNT(*)::int AS n FROM payments WHERE refund_status='REFUND_REQUESTED' AND paystack_refund_id IS NULL AND refund_requested_at < now() - interval '2 hours'`);
+  return { checked: rows.length, confirmed, waiting_without_id: missing?.n ?? 0 };
+}
+
 /** Paystack refund webhooks. The event is only a pointer: the refund is looked up by its id and checked with Paystack before our status changes.
  *  refund.processed = the money has gone; the payment becomes REFUNDED (only if Paystack's refund has the same amount we sent).
  *  refund.failed = Paystack could not send it; the payment goes back to NEEDS_REFUND so the sweeper sends it again (admin alerted).
@@ -408,18 +424,23 @@ export async function applyRefundEvent(db: Db, eventType: string, data: any): Pr
   const refundId = data?.id != null ? String(data.id) : '';
   if (!/^\d+$/.test(refundId)) return 'refund_no_id';
   if (eventType !== 'refund.processed' && eventType !== 'refund.failed') return 'refund_noted';
-  const p = await db.maybeOne<{ id: number; refund_sent_kobo: number | null }>(`SELECT id, refund_sent_kobo FROM payments WHERE paystack_refund_id=$1`, [refundId]);
+  const p = await db.maybeOne<{ id: number; reference: string; refund_sent_kobo: number | null }>(`SELECT id, reference, refund_sent_kobo FROM payments WHERE paystack_refund_id=$1`, [refundId]);
   if (!p) return 'refund_unknown';
   const r = (await paystackFetch(`/refund/${refundId}`))?.data;
   if (!r) return 'refund_unverified';
   if (eventType === 'refund.processed') {
     if (r.status !== 'processed' || Number(r.amount) !== p.refund_sent_kobo) return 'refund_unverified';
     const n = await db.query(`UPDATE payments SET refund_status='REFUNDED', refund_confirmed_at=$2, refund_error=NULL WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, isoNow()]);
-    return n.rowCount ? 'refund_confirmed' : 'refund_already_final';
+    if (!n.rowCount) return 'refund_already_final';
+    await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, paystack_amount_kobo, paystack_deducted_kobo, note) VALUES ($1,$2,'CONFIRMED',$3,$4,$5,$6,'Paystack processed')`,
+      [p.id, p.reference, refundId, p.refund_sent_kobo, Number(r.amount), r.deducted_amount == null ? null : Number(r.deducted_amount)])
+      .catch((e) => logger.warn('refund_ledger_confirm_failed', { ref: p.reference, err: String(e?.message).slice(0, 120) }));
+    return 'refund_confirmed';
   }
   if (r.status === 'processed') return 'refund_unverified';   // Paystack says it went through; the failure event is out of date
   const n = await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', paystack_refund_id=NULL, refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, 'Paystack could not send the refund. It will be sent again.']);
   if (!n.rowCount) return 'refund_already_final';
+  await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4,'Paystack refund failed')`, [p.id, p.reference, refundId, p.refund_sent_kobo]).catch(() => {});
   await adminEvent(db, 'REFUND_FAILED', 'Paystack could not send the refund', `The refund for payment #${p.id} failed at Paystack. It will be sent again automatically. Check Payments if it keeps failing.`,
     { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + p.id, dedupeHours: 12 });
   await flushAdminPush(db).catch(() => {});
