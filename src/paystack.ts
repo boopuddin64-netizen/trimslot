@@ -376,9 +376,12 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
     }
   } catch (e: any) {
     // The gateway refused or was unreachable: hand the claim back so the next try (sweeper / admin) can go again.
-    await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [claim.id, String(e?.message || 'refund failed').slice(0, 300)]).catch(() => {});
-    await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4)`,
-      [claim.id, reference, net, String(e?.message || 'Paystack refund request failed').slice(0, 250)]).catch((ledgerError) => logger.warn('refund_ledger_failed_attempt_write_failed', { ref: reference, err: String(ledgerError?.message).slice(0, 120) }));
+    await db.tx(async (t) => {
+      const reset = await t.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`,
+        [claim.id, String(e?.message || 'refund failed').slice(0, 300)]);
+      if (reset.rowCount) await t.query(`INSERT INTO refund_ledger (payment_id, reference, event, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4)`,
+        [claim.id, reference, net, String(e?.message || 'Paystack refund request failed').slice(0, 250)]);
+    }).catch((ledgerError) => logger.error('refund_failed_attempt_atomic_write_failed', { ref: reference, err: String(ledgerError?.message).slice(0, 120) }));
     // alert the admin once per payment per 12 h (the sweeper retries every minute; one alert is enough)
     await adminEvent(db, 'REFUND_FAILED', 'Paystack could not send the refund', `The refund for payment ${reference} did not go through (${String(e?.message || 'unknown error').slice(0, 120)}). We will try again by ourselves. Check Payments if it keeps failing.`,
       { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference, dedupeHours: 12 });
@@ -468,9 +471,15 @@ export async function applyRefundEvent(db: Db, eventType: string, data: any): Pr
     return 'refund_confirmed';
   }
   if (r.status !== 'failed') return 'refund_pending'; // pending/processing/unknown are not failures; never release the claim.
-  const n = await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', paystack_refund_id=NULL, refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, 'Paystack could not send the refund. It will be sent again if automatic retries remain.']);
-  if (!n.rowCount) return 'refund_already_final';
-  await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4,'Paystack refund failed')`, [p.id, p.reference, refundId, p.refund_sent_kobo]).catch(() => {});
+  const failed = await db.tx(async (t) => {
+    const n = await t.query(`UPDATE payments SET refund_status='NEEDS_REFUND', paystack_refund_id=NULL, refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`,
+      [p.id, 'Paystack could not send the refund. It will be sent again if automatic retries remain.']);
+    if (!n.rowCount) return false;
+    await t.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4,'Paystack refund failed')`,
+      [p.id, p.reference, refundId, p.refund_sent_kobo]);
+    return true;
+  });
+  if (!failed) return 'refund_already_final';
   await adminEvent(db, 'REFUND_FAILED', 'Paystack could not send the refund', `The refund for payment #${p.id} failed at Paystack. It will be sent again automatically. Check Payments if it keeps failing.`,
     { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + p.id, dedupeHours: 12 });
   await flushAdminPush(db).catch(() => {});
