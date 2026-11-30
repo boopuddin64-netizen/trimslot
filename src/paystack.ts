@@ -354,12 +354,16 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
   if (!claim) return 'not_needed';
   // A balance refund (part of a plan) sends only that amount. Everything else refunds the whole payment, as before.
   const partial = claim.refund_amount_kobo != null && claim.refund_amount_kobo < claim.amount_kobo;
+  // The customer receives the amount minus the Paystack fee on this payment. The fee is not returned by Paystack and nobody covers it.
+  const gross = claim.refund_amount_kobo ?? claim.amount_kobo;
+  const net = netRefundKobo(gross, claim.ps_fee_kobo);
+  let paystackRefundId: string | null = null;
   try {
-    // The customer receives the amount minus the Paystack fee on this payment. The fee is not returned by Paystack and nobody covers it.
-    const gross = claim.refund_amount_kobo ?? claim.amount_kobo;
-    const net = netRefundKobo(gross, claim.ps_fee_kobo);
     if (net <= 0) throw new Error('nothing to refund after the Paystack fee');
-    if (!config.mockMode) await paystackFetch('/refund', { method: 'POST', body: JSON.stringify({ transaction: reference, amount: net }) });
+    if (!config.mockMode) {
+      const sent = await paystackFetch('/refund', { method: 'POST', body: JSON.stringify({ transaction: reference, amount: net }) });
+      paystackRefundId = sent?.data?.id != null ? String(sent.data.id) : null;
+    }
   } catch (e: any) {
     // The gateway refused or was unreachable: hand the claim back so the next try (sweeper / admin) can go again.
     await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [claim.id, String(e?.message || 'refund failed').slice(0, 300)]).catch(() => {});
@@ -369,6 +373,11 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
     await flushAdminPush(db).catch(() => {});
     return 'failed';
   }
+  // Keep Paystack's refund id and the amount sent, so the refund webhook can confirm exactly this refund. The payment stays REFUND_REQUESTED until then.
+  // A missing id must never send the refund again (Paystack may already have it), so it is logged for a person to check instead.
+  await db.query(`UPDATE payments SET paystack_refund_id=$2, refund_sent_kobo=$3 WHERE id=$1`, [claim.id, paystackRefundId, net])
+    .catch((e) => logger.warn('refund_id_save_failed', { ref: reference, err: String(e?.message).slice(0, 120) }));
+  if (!paystackRefundId && !config.mockMode) logger.warn('refund_id_missing', { ref: reference });
   // The money is on its way. Giving back the commission the payment had settled must not undo that, so a failure here is logged, not turned into a second refund.
   if (claim.refund_reason === MISMATCH_REASON && (claim.booking_id || claim.plan_purchase_id)) await notifyMismatchRefund(db, claim, 'asked').catch(() => {});
   // A partial balance refund keeps the commission on the sessions that were used, so the netting is not reversed for it (open question for the owner).
@@ -391,6 +400,32 @@ export async function recordPaymentEvent(db: Db, e: { source: 'WEBHOOK' | 'CALLB
     [e.source, key, e.eventType, e.reference, e.signatureValid, e.payload.slice(0, e.signatureValid === false ? 1000 : 20000), e.result]);
 }
 
+/** Paystack refund webhooks. The event is only a pointer: the refund is looked up by its id and checked with Paystack before our status changes.
+ *  refund.processed = the money has gone; the payment becomes REFUNDED (only if Paystack's refund has the same amount we sent).
+ *  refund.failed = Paystack could not send it; the payment goes back to NEEDS_REFUND so the sweeper sends it again (admin alerted).
+ *  Anything else (pending, processing) is only logged. Returns the result label for the event log. */
+export async function applyRefundEvent(db: Db, eventType: string, data: any): Promise<string> {
+  const refundId = data?.id != null ? String(data.id) : '';
+  if (!/^\d+$/.test(refundId)) return 'refund_no_id';
+  if (eventType !== 'refund.processed' && eventType !== 'refund.failed') return 'refund_noted';
+  const p = await db.maybeOne<{ id: number; refund_sent_kobo: number | null }>(`SELECT id, refund_sent_kobo FROM payments WHERE paystack_refund_id=$1`, [refundId]);
+  if (!p) return 'refund_unknown';
+  const r = (await paystackFetch(`/refund/${refundId}`))?.data;
+  if (!r) return 'refund_unverified';
+  if (eventType === 'refund.processed') {
+    if (r.status !== 'processed' || Number(r.amount) !== p.refund_sent_kobo) return 'refund_unverified';
+    const n = await db.query(`UPDATE payments SET refund_status='REFUNDED', refund_confirmed_at=$2, refund_error=NULL WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, isoNow()]);
+    return n.rowCount ? 'refund_confirmed' : 'refund_already_final';
+  }
+  if (r.status === 'processed') return 'refund_unverified';   // Paystack says it went through; the failure event is out of date
+  const n = await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', paystack_refund_id=NULL, refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, 'Paystack could not send the refund. It will be sent again.']);
+  if (!n.rowCount) return 'refund_already_final';
+  await adminEvent(db, 'REFUND_FAILED', 'Paystack could not send the refund', `The refund for payment #${p.id} failed at Paystack. It will be sent again automatically. Check Payments if it keeps failing.`,
+    { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + p.id, dedupeHours: 12 });
+  await flushAdminPush(db).catch(() => {});
+  return 'refund_failed';
+}
+
 /** Webhook handler core (raw body + signature already extracted). Returns HTTP status to send. */
 export async function handleWebhook(db: Db, rawBody: Buffer, signature: string | undefined): Promise<{ status: number; body: any }> {
   const valid = verifySignature(rawBody, signature, config.webhookSecret);
@@ -401,6 +436,17 @@ export async function handleWebhook(db: Db, rawBody: Buffer, signature: string |
   const log = (result: string) => recordPaymentEvent(db, { source: 'WEBHOOK', eventType: event?.event ?? null, reference, signatureValid: valid, payload: text, result });
   if (!valid) { await log('rejected_bad_signature'); return { status: 401, body: { error: 'Invalid signature' } }; }
   if (!event) { await log('rejected_bad_json'); return { status: 400, body: { error: 'Invalid JSON' } }; }
+  if (typeof event.event === 'string' && event.event.startsWith('refund.')) {
+    try {
+      const result = await applyRefundEvent(db, event.event, event.data);
+      await log(result);
+      if (result === 'refund_unverified') return { status: 500, body: { error: 'Refund not confirmed yet' } };   // Paystack retries; ask us again later
+      return { status: 200, body: { received: true, result } };
+    } catch (e: any) {
+      try { await log('error: ' + (e.message || 'unknown')); } catch { /* db down */ }
+      return { status: 500, body: { error: 'That did not work. Please try again.' } };
+    }
+  }
   if (event.event !== 'charge.success' || !reference) { await log('ignored'); return { status: 200, body: { received: true, ignored: true } }; }
   try {
     // Never trust the payload's word: re-verify the reference with the gateway.
