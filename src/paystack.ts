@@ -340,14 +340,23 @@ export async function notifyMismatchRefund(db: Db | import('./db').Conn, pay: { 
   else await notify(db, customerId, 'PAYMENT_PROBLEM', 'Your money has been sent back', `The payment for ${what} did not fit, so we did not confirm it. Your money has been sent back. Your bank may take a few working days to show it.${ref}`, bookingId);
 }
 /** Ask the gateway to refund a payment flagged NEEDS_REFUND. Runs OUTSIDE any DB transaction. Never throws: on failure the payment simply stays NEEDS_REFUND with the error noted. */
+/** What the customer gets back: the refund amount less the Paystack fee on the payment (never negative). */
+export function netRefundKobo(grossKobo: number, psFeeKobo: number | null | undefined): number {
+  return grossKobo - Math.max(0, Number(psFeeKobo) || 0);
+}
+
 export async function requestRefund(db: Db, reference: string): Promise<'requested' | 'failed' | 'not_needed'> {
   // Claim first: two callers (the sweeper and an admin click, or two sweepers) can never both send the refund. Only the one whose UPDATE changes the row goes on.
-  const claim = await db.maybeOne<{ id: number; booking_id: number | null; plan_purchase_id: number | null; refund_reason: string | null; amount_kobo: number; refund_amount_kobo: number | null }>(`UPDATE payments SET refund_status='REFUND_REQUESTED', refund_requested_at=$2, refund_error=NULL WHERE reference=$1 AND refund_status='NEEDS_REFUND' RETURNING id, booking_id, plan_purchase_id, refund_reason, amount_kobo, refund_amount_kobo`, [reference, isoNow()]);
+  const claim = await db.maybeOne<{ id: number; booking_id: number | null; plan_purchase_id: number | null; refund_reason: string | null; amount_kobo: number; refund_amount_kobo: number | null; ps_fee_kobo: number | null }>(`UPDATE payments SET refund_status='REFUND_REQUESTED', refund_requested_at=$2, refund_error=NULL WHERE reference=$1 AND refund_status='NEEDS_REFUND' RETURNING id, booking_id, plan_purchase_id, refund_reason, amount_kobo, refund_amount_kobo, COALESCE(ps_fee_actual_kobo, ps_fee_est_kobo, 0) AS ps_fee_kobo`, [reference, isoNow()]);
   if (!claim) return 'not_needed';
   // A balance refund (part of a plan) sends only that amount. Everything else refunds the whole payment, as before.
   const partial = claim.refund_amount_kobo != null && claim.refund_amount_kobo < claim.amount_kobo;
   try {
-    if (!config.mockMode) await paystackFetch('/refund', { method: 'POST', body: JSON.stringify(claim.refund_amount_kobo != null ? { transaction: reference, amount: claim.refund_amount_kobo } : { transaction: reference }) });
+    // The customer receives the amount minus the Paystack fee on this payment. The fee is not returned by Paystack and nobody covers it.
+    const gross = claim.refund_amount_kobo ?? claim.amount_kobo;
+    const net = netRefundKobo(gross, claim.ps_fee_kobo);
+    if (net <= 0) throw new Error('nothing to refund after the Paystack fee');
+    if (!config.mockMode) await paystackFetch('/refund', { method: 'POST', body: JSON.stringify({ transaction: reference, amount: net }) });
   } catch (e: any) {
     // The gateway refused or was unreachable: hand the claim back so the next try (sweeper / admin) can go again.
     await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [claim.id, String(e?.message || 'refund failed').slice(0, 300)]).catch(() => {});
