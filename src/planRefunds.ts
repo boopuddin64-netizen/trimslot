@@ -188,7 +188,7 @@ export async function authorizePlanBalanceRefund(db: Db, requestId: number, admi
     await t.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_reason=$2, refund_amount_kobo=$3 WHERE reference=$1`, [pay.reference, 'plan balance refund: request #' + r.id, r.amount_kobo]);
     await t.query(`UPDATE plan_refund_requests SET status='REFUNDING', decided_at=$2 WHERE id=$1`, [r.id, isoNow()]);
     const amount = naira(r.amount_kobo);
-    await notify(t, p.customer_id, 'PLAN_CANCELLED', 'Plan cancelled and refunded', `"${p.plan_name}" is cancelled. We are sending ${amount} back for your unused sessions, less the Paystack fee on your payment, which is not refunded.`);
+    await notify(t, p.customer_id, 'PLAN_CANCELLED', 'Plan cancelled and refunded', `"${p.plan_name}" is cancelled. We are sending ${amount} back for your unused sessions. The booking fee and the Paystack payment fee are not refunded.`);
     await notify(t, await barberUid(t, p.barber_id), 'PLAN_CANCELLED', 'Plan cancelled', `"${p.plan_name}" is cancelled by agreement. The unused sessions (${amount}) are refunded to the customer.`);
     await audit(t, null, { id: adminId, role: 'admin' }, 'ADMIN_PLAN_BALANCE_AUTHORIZED', { request_id: r.id, purchase_id: p.id, amount_kobo: r.amount_kobo, reference: pay.reference });
     return { reference: pay.reference, amount_kobo: r.amount_kobo };
