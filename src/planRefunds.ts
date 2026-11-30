@@ -195,7 +195,8 @@ export async function authorizePlanBalanceRefund(db: Db, requestId: number, admi
   });
   // outside the transaction: the Paystack call. A failure leaves the payment NEEDS_REFUND for Payments to retry (same amount).
   const result = await requestRefund(db, sent.reference);
-  if (result === 'requested') await db.query(`UPDATE plan_refund_requests SET status='REFUNDED' WHERE id=$1`, [requestId]);
+  // Keep the request REFUNDING while Paystack is pending. applyRefundEvent moves it to REFUNDED
+  // only after Paystack verifies the exact refund amount as processed.
   return { refund: result, amount_kobo: sent.amount_kobo };
 }
 
