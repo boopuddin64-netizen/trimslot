@@ -349,6 +349,16 @@ export function refundAmountKobo(serviceKobo: number | null | undefined, partial
 }
 
 export async function requestRefund(db: Db, reference: string): Promise<'requested' | 'failed' | 'not_needed'> {
+  // Two automatic retries after the initial attempt. FAILED ledger rows are durable attempt records.
+  const existing = await db.maybeOne<{ id: number }>('SELECT id FROM payments WHERE reference=$1', [reference]);
+  if (!existing) return 'not_needed';
+  const failedAttempts = await db.maybeOne<{ n: number }>(`SELECT COUNT(*)::int AS n FROM refund_ledger WHERE payment_id=$1 AND event='FAILED'`, [existing.id]);
+  if ((failedAttempts?.n ?? 0) >= 3) {
+    await adminEvent(db, 'REFUND_FAILED', 'Refund requires admin review', `The automatic refund attempts for payment ${reference} have been exhausted. Review the refund in Payments; it will not be retried automatically.`,
+      { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference });
+    await flushAdminPush(db).catch(() => {});
+    return 'failed';
+  }
   // Claim first: two callers (the sweeper and an admin click, or two sweepers) can never both send the refund. Only the one whose UPDATE changes the row goes on.
   const claim = await db.maybeOne<{ id: number; booking_id: number | null; plan_purchase_id: number | null; refund_reason: string | null; amount_kobo: number; refund_amount_kobo: number | null; ps_fee_kobo: number | null; service_kobo: number | null }>(`UPDATE payments SET refund_status='REFUND_REQUESTED', refund_requested_at=$2, refund_error=NULL WHERE reference=$1 AND refund_status='NEEDS_REFUND' RETURNING id, booking_id, plan_purchase_id, refund_reason, amount_kobo, refund_amount_kobo, COALESCE(ps_fee_actual_kobo, ps_fee_est_kobo, 0) AS ps_fee_kobo, COALESCE(price_kobo, amount_kobo - COALESCE(booking_fee_kobo, 0)) AS service_kobo`, [reference, isoNow()]);
   if (!claim) return 'not_needed';
@@ -366,7 +376,12 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
     }
   } catch (e: any) {
     // The gateway refused or was unreachable: hand the claim back so the next try (sweeper / admin) can go again.
-    await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [claim.id, String(e?.message || 'refund failed').slice(0, 300)]).catch(() => {});
+    await db.tx(async (t) => {
+      const reset = await t.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`,
+        [claim.id, String(e?.message || 'refund failed').slice(0, 300)]);
+      if (reset.rowCount) await t.query(`INSERT INTO refund_ledger (payment_id, reference, event, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4)`,
+        [claim.id, reference, net, String(e?.message || 'Paystack refund request failed').slice(0, 250)]);
+    }).catch((ledgerError) => logger.error('refund_failed_attempt_atomic_write_failed', { ref: reference, err: String(ledgerError?.message).slice(0, 120) }));
     // alert the admin once per payment per 12 h (the sweeper retries every minute; one alert is enough)
     await adminEvent(db, 'REFUND_FAILED', 'Paystack could not send the refund', `The refund for payment ${reference} did not go through (${String(e?.message || 'unknown error').slice(0, 120)}). We will try again by ourselves. Check Payments if it keeps failing.`,
       { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference, dedupeHours: 12 });
@@ -375,9 +390,23 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
   }
   // Keep Paystack's refund id and the amount sent, so the refund webhook can confirm exactly this refund. The payment stays REFUND_REQUESTED until then.
   // A missing id must never send the refund again (Paystack may already have it), so it is logged for a person to check instead.
-  await db.query(`UPDATE payments SET paystack_refund_id=$2, refund_sent_kobo=$3 WHERE id=$1`, [claim.id, paystackRefundId, net])
-    .catch((e) => logger.warn('refund_id_save_failed', { ref: reference, err: String(e?.message).slice(0, 120) }));
-  if (!paystackRefundId && !config.mockMode) logger.warn('refund_id_missing', { ref: reference });
+  const saved = await db.query(`UPDATE payments SET paystack_refund_id=$2, refund_sent_kobo=$3 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [claim.id, paystackRefundId, net])
+    .catch((e) => { logger.warn('refund_id_save_failed', { ref: reference, err: String(e?.message).slice(0, 120) }); return { rowCount: 0 }; });
+  if (!paystackRefundId && !config.mockMode) {
+    // Paystack may already have accepted the refund. Keep the claim locked; never submit it again blindly.
+    await db.query(`UPDATE payments SET refund_error='Paystack accepted refund request but returned no refund ID; manual gateway reconciliation required' WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [claim.id]).catch(() => {});
+    await adminEvent(db, 'REFUND_FAILED', 'Refund needs gateway reconciliation', `Paystack may have accepted the refund for payment ${reference}, but no refund ID was returned. Do not retry until the gateway record is reconciled.`,
+      { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference });
+    await flushAdminPush(db).catch(() => {});
+    return 'requested';
+  }
+  if (!saved.rowCount) {
+    logger.error('refund_id_not_persisted', { ref: reference });
+    await adminEvent(db, 'REFUND_FAILED', 'Refund needs gateway reconciliation', `Paystack returned a refund ID for payment ${reference}, but TrimSlot could not save it. Do not retry until reconciled.`,
+      { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference });
+    await flushAdminPush(db).catch(() => {});
+    return 'requested';
+  }
   await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, gross_kobo, ps_fee_kobo, amount_kobo, note) VALUES ($1,$2,'SENT',$3,$4,$5,$6,$7)`,
     [claim.id, reference, paystackRefundId, gross, claim.ps_fee_kobo ?? 0, net, partial ? 'plan balance refund' : null])
     .catch((e) => logger.warn('refund_ledger_sent_failed', { ref: reference, err: String(e?.message).slice(0, 120) }));
@@ -430,17 +459,28 @@ export async function applyRefundEvent(db: Db, eventType: string, data: any): Pr
   if (!r) return 'refund_unverified';
   if (eventType === 'refund.processed') {
     if (r.status !== 'processed' || Number(r.amount) !== p.refund_sent_kobo) return 'refund_unverified';
-    const n = await db.query(`UPDATE payments SET refund_status='REFUNDED', refund_confirmed_at=$2, refund_error=NULL WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, isoNow()]);
-    if (!n.rowCount) return 'refund_already_final';
-    await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, paystack_amount_kobo, paystack_deducted_kobo, note) VALUES ($1,$2,'CONFIRMED',$3,$4,$5,$6,'Paystack processed')`,
-      [p.id, p.reference, refundId, p.refund_sent_kobo, Number(r.amount), r.deducted_amount == null ? null : Number(r.deducted_amount)])
-      .catch((e) => logger.warn('refund_ledger_confirm_failed', { ref: p.reference, err: String(e?.message).slice(0, 120) }));
-    return 'refund_confirmed';
+    const confirmed = await db.tx(async (t) => {
+      const n = await t.query(`UPDATE payments SET refund_status='REFUNDED', refund_confirmed_at=$2, refund_error=NULL WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, isoNow()]);
+      if (!n.rowCount) return false;
+      await t.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, paystack_amount_kobo, paystack_deducted_kobo, note) VALUES ($1,$2,'CONFIRMED',$3,$4,$5,$6,'Paystack processed')`,
+        [p.id, p.reference, refundId, p.refund_sent_kobo, Number(r.amount), r.deducted_amount == null ? null : Number(r.deducted_amount)]);
+      // A plan request is complete only after the provider confirms the matching refund as processed.
+      await t.query(`UPDATE plan_refund_requests SET status='REFUNDED', refund_error=NULL
+        WHERE status='REFUNDING' AND plan_purchase_id=(SELECT plan_purchase_id FROM payments WHERE id=$1 AND plan_purchase_id IS NOT NULL)`, [p.id]);
+      return true;
+    });
+    return confirmed ? 'refund_confirmed' : 'refund_already_final';
   }
-  if (r.status === 'processed') return 'refund_unverified';   // Paystack says it went through; the failure event is out of date
-  const n = await db.query(`UPDATE payments SET refund_status='NEEDS_REFUND', paystack_refund_id=NULL, refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, 'Paystack could not send the refund. It will be sent again.']);
-  if (!n.rowCount) return 'refund_already_final';
-  await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4,'Paystack refund failed')`, [p.id, p.reference, refundId, p.refund_sent_kobo]).catch(() => {});
+  if (r.status !== 'failed') return 'refund_pending'; // pending/processing/unknown are not failures; never release the claim.
+  const failed = await db.tx(async (t) => {
+    const n = await t.query(`UPDATE payments SET refund_status='NEEDS_REFUND', paystack_refund_id=NULL, refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`,
+      [p.id, 'Paystack could not send the refund. It will be sent again if automatic retries remain.']);
+    if (!n.rowCount) return false;
+    await t.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4,'Paystack refund failed')`,
+      [p.id, p.reference, refundId, p.refund_sent_kobo]);
+    return true;
+  });
+  if (!failed) return 'refund_already_final';
   await adminEvent(db, 'REFUND_FAILED', 'Paystack could not send the refund', `The refund for payment #${p.id} failed at Paystack. It will be sent again automatically. Check Payments if it keeps failing.`,
     { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + p.id, dedupeHours: 12 });
   await flushAdminPush(db).catch(() => {});
