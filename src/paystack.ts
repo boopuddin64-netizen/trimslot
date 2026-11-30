@@ -171,8 +171,11 @@ async function startCheckoutInner(db: Db, o: { reference: string; bd: FeeBreakdo
     if (subaccount) {
       // Dynamic flat split: the barber receives the snapshotted payout after their Paystack-fee share,
       // the separate TrimSlot platform charge, and any approved ledger netting.
-      // bearer_type 'all' divides Paystack's actual processing fee equally between the main account
-      // (TrimSlot) and the barber subaccount. The customer's third is collected in booking_fee_kobo.
+      // bearer_type 'account': Paystack's actual processing fee comes out of TrimSlot's main account.
+      // The one-third split holds without any extra adjustment: the customer's third is booking_fee_kobo
+      // (already in the price), the barber's third is already out of payout_kobo (price - barber fee - charge),
+      // and TrimSlot's third is the rest of the fee, covered by its platform net. 'all' would make the barber
+      // pay half of the fee on top of their third, so it is not used.
       // Do not also send transaction_charge/bearer: those are the single-subaccount API fields and
       // would override/conflict with the multi-split fee allocation.
       payload.split = {
