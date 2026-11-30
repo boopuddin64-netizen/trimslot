@@ -1,6 +1,6 @@
 import { Db } from './db';
 import { expireHolds, settleMissedBookings } from './bookingService';
-import { requestRefund, processReference, reconcileRecentPayments } from './paystack';
+import { requestRefund, processReference, reconcileRecentPayments, settleStuckRefunds } from './paystack';
 import { config } from './config';
 import { sendLedgerReminders } from './ledger';
 import { runSmartTick } from './smart';
@@ -12,7 +12,7 @@ import { getSettings } from './plans';
 import { escalateUnansweredHelp } from './help';
 
 /** Periodic housekeeping, safe to run at any frequency and from several callers at once (all statements are idempotent). */
-export async function runSweep(db: Db): Promise<{ payments_reconciled: { checked: number; confirmed: number; refunds: number }; smart: { reminders: number; waitlist: number }; push: { claimed: number; sent: number; removed: number }; ledger_reminders: number; holds_released: number; help_escalated: number; rate_limit_rows_purged: number; expired_events_purged: number; refunds_retried: number; refunds_auto_approved: number; admin_push: { claimed: number; sent: number; removed: number; held: boolean }; retention: unknown }> {
+export async function runSweep(db: Db): Promise<{ payments_reconciled: { checked: number; confirmed: number; refunds: number }; smart: { reminders: number; waitlist: number }; push: { claimed: number; sent: number; removed: number }; ledger_reminders: number; holds_released: number; help_escalated: number; rate_limit_rows_purged: number; expired_events_purged: number; refunds_retried: number; refunds_stuck: { checked: number; confirmed: number; waiting_without_id: number }; refunds_auto_approved: number; admin_push: { claimed: number; sent: number; removed: number; held: boolean }; retention: unknown }> {
   const holds_released = await expireHolds(db, {}, { budgetMs: 25000 });
   // Bookings whose day has ended without a check-in are marked missed and sorted out (plan session back, credit back, or one credit for a paid online booking).
   await settleMissedBookings(db).catch((e) => console.error('settleMissedBookings', e));
@@ -27,6 +27,8 @@ export async function runSweep(db: Db): Promise<{ payments_reconciled: { checked
   const due = await db.many<{ reference: string }>(`SELECT reference FROM payments WHERE refund_status='NEEDS_REFUND' AND COALESCE(refund_reason,'') <> 'Amount mismatch' LIMIT 20`);
   let refunds_retried = 0;
   for (const d of due) if ((await requestRefund(db, d.reference)) === 'requested') refunds_retried++;
+  // Refunds sent but not confirmed after two hours (missed webhook): asked of Paystack directly.
+  const refunds_stuck = await settleStuckRefunds(db).catch(() => ({ checked: 0, confirmed: 0, waiting_without_id: 0 }));
   // Abandoned never-paid plan checkouts are dropped after 2 days - but NEVER one the gateway may have charged:
   // (1) ask the gateway first (a late/mismatched charge is then confirmed or flagged for refund instead of silently vanishing),
   // (2) keep any purchase that has a signed charge event on record, so the money trail is not lost.
@@ -46,5 +48,5 @@ export async function runSweep(db: Db): Promise<{ payments_reconciled: { checked
   const smart = await runSmartTick(db, true).catch(() => ({ reminders: 0, waitlist: 0 }));
   const push = await flushPush(db, 200).catch(() => ({ claimed: 0, sent: 0, removed: 0 }));
   const admin_push = await flushAdminPush(db, 50).catch(() => ({ claimed: 0, sent: 0, removed: 0, held: false }));
-  return { payments_reconciled: reconciled, smart, push, ledger_reminders, refunds_retried, refunds_auto_approved: auto.approved, admin_push, retention, holds_released, help_escalated, rate_limit_rows_purged: rl.rowCount, expired_events_purged: ev.rowCount };
+  return { payments_reconciled: reconciled, smart, push, ledger_reminders, refunds_retried, refunds_stuck, refunds_auto_approved: auto.approved, admin_push, retention, holds_released, help_escalated, rate_limit_rows_purged: rl.rowCount, expired_events_purged: ev.rowCount };
 }

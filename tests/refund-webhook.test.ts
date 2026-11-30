@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, setNow, WED } from './helpers';
+import type { Db } from '../src/db';
 import { createBooking } from '../src/bookingService';
 import { applyRefundEvent, handleWebhook, computeSignature } from '../src/paystack';
 import { MOCK_SECRET } from '../src/config';
@@ -20,7 +21,7 @@ async function requested(status = 'REFUND_REQUESTED') {
     VALUES ($2,'TS-REF-1','PAYSTACK',30162,'SUCCESS',FALSE,$1,555,29709)`, [status, b.id]);
   return s;
 }
-const row = (db: any) => db.one<any>(`SELECT refund_status, paystack_refund_id, refund_error, refund_confirmed_at FROM payments WHERE reference='TS-REF-1'`);
+const row = (db: Db) => db.one<any>(`SELECT refund_status, paystack_refund_id, refund_error, refund_confirmed_at FROM payments WHERE reference='TS-REF-1'`);
 
 test('refund.processed with Paystack agreeing on status and amount: the payment becomes REFUNDED', async () => {
   const s = await requested();
