@@ -353,7 +353,7 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
   const existing = await db.maybeOne<{ id: number }>('SELECT id FROM payments WHERE reference=$1', [reference]);
   if (!existing) return 'not_needed';
   const failedAttempts = await db.maybeOne<{ n: number }>(`SELECT COUNT(*)::int AS n FROM refund_ledger WHERE payment_id=$1 AND event='FAILED'`, [existing.id]);
-  if ((failedAttempts?.n ?? 0) >= 2) {
+  if ((failedAttempts?.n ?? 0) >= 3) {
     await adminEvent(db, 'REFUND_FAILED', 'Refund requires admin review', `The automatic refund attempts for payment ${reference} have been exhausted. Review the refund in Payments; it will not be retried automatically.`,
       { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference });
     await flushAdminPush(db).catch(() => {});
