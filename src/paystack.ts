@@ -459,16 +459,17 @@ export async function applyRefundEvent(db: Db, eventType: string, data: any): Pr
   if (!r) return 'refund_unverified';
   if (eventType === 'refund.processed') {
     if (r.status !== 'processed' || Number(r.amount) !== p.refund_sent_kobo) return 'refund_unverified';
-    const n = await db.query(`UPDATE payments SET refund_status='REFUNDED', refund_confirmed_at=$2, refund_error=NULL WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, isoNow()]);
-    if (!n.rowCount) return 'refund_already_final';
-    await db.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, paystack_amount_kobo, paystack_deducted_kobo, note) VALUES ($1,$2,'CONFIRMED',$3,$4,$5,$6,'Paystack processed')`,
-      [p.id, p.reference, refundId, p.refund_sent_kobo, Number(r.amount), r.deducted_amount == null ? null : Number(r.deducted_amount)])
-      .catch((e) => logger.warn('refund_ledger_confirm_failed', { ref: p.reference, err: String(e?.message).slice(0, 120) }));
-    // A plan request is complete only after the provider confirms the matching refund as processed.
-    await db.query(`UPDATE plan_refund_requests SET status='REFUNDED', refund_error=NULL
-      WHERE status='REFUNDING' AND plan_purchase_id=(SELECT plan_purchase_id FROM payments WHERE id=$1 AND plan_purchase_id IS NOT NULL)`, [p.id])
-      .catch((e) => logger.error('plan_refund_confirmation_sync_failed', { ref: p.reference, err: String(e?.message).slice(0, 120) }));
-    return 'refund_confirmed';
+    const confirmed = await db.tx(async (t) => {
+      const n = await t.query(`UPDATE payments SET refund_status='REFUNDED', refund_confirmed_at=$2, refund_error=NULL WHERE id=$1 AND refund_status='REFUND_REQUESTED'`, [p.id, isoNow()]);
+      if (!n.rowCount) return false;
+      await t.query(`INSERT INTO refund_ledger (payment_id, reference, event, paystack_refund_id, amount_kobo, paystack_amount_kobo, paystack_deducted_kobo, note) VALUES ($1,$2,'CONFIRMED',$3,$4,$5,$6,'Paystack processed')`,
+        [p.id, p.reference, refundId, p.refund_sent_kobo, Number(r.amount), r.deducted_amount == null ? null : Number(r.deducted_amount)]);
+      // A plan request is complete only after the provider confirms the matching refund as processed.
+      await t.query(`UPDATE plan_refund_requests SET status='REFUNDED', refund_error=NULL
+        WHERE status='REFUNDING' AND plan_purchase_id=(SELECT plan_purchase_id FROM payments WHERE id=$1 AND plan_purchase_id IS NOT NULL)`, [p.id]);
+      return true;
+    });
+    return confirmed ? 'refund_confirmed' : 'refund_already_final';
   }
   if (r.status !== 'failed') return 'refund_pending'; // pending/processing/unknown are not failures; never release the claim.
   const failed = await db.tx(async (t) => {
