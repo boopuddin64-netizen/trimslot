@@ -30,6 +30,7 @@ import { TRANSITIONS } from './stateMachine';
 import { makeLimits, corsAndOriginGuard, assertLoginNotLocked, recordFailedLogin, LOGIN_LOCK_MESSAGE, cronAuth, adminAuth } from './security';
 import { registerAdmin } from './admin';
 import { registerAdminPower } from './admin2';
+import { registerReserveRoutes } from './reserve';
 import { registerAdmin3 } from './admin3';
 import { registerAdminDelete } from './adminDelete';
 import { ledgerBlocked, outstandingKobo } from './ledger';
@@ -340,6 +341,7 @@ export function createApp(db: Db) {
   registerAdmin(api, db, adminGuard, wrap);
   registerAdminPower(api, db, adminGuard, wrap);
   registerAdmin3(api, db, adminGuard, wrap);
+  registerReserveRoutes(api, db, adminGuard, wrap);
   registerAdminDelete(api, db, adminGuard, wrap);
   registerRefundAdmin(api, db, adminGuard, wrap);
   registerAdminAlerts(api, db, adminGuard, wrap);

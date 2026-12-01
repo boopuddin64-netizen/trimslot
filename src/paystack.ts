@@ -508,6 +508,19 @@ export async function handleWebhook(db: Db, rawBody: Buffer, signature: string |
       return { status: 500, body: { error: 'That did not work. Please try again.' } };
     }
   }
+  // A barber's debt payment (a link for the exact debt): confirmed against its own record, never treated as a booking.
+  if (event.event === 'charge.success' && reference && event.data?.metadata?.purpose === 'BARBER_DEBT') {
+    try {
+      const { confirmDebtPayment } = await import('./debtPayments');   // loaded here: debtPayments imports this module
+      const result = await confirmDebtPayment(db, reference);
+      await log('debt_' + result);
+      if (result === 'not_paid') return { status: 500, body: { error: 'Payment not settled yet' } };   // Paystack retries
+      return { status: 200, body: { received: true, result: 'debt_' + result } };
+    } catch (e: any) {
+      try { await log('error: ' + (e.message || 'unknown')); } catch { /* db down */ }
+      return { status: 500, body: { error: 'That did not work. Please try again.' } };
+    }
+  }
   if (event.event !== 'charge.success' || !reference) { await log('ignored'); return { status: 200, body: { received: true, ignored: true } }; }
   try {
     // Never trust the payload's word: re-verify the reference with the gateway.
