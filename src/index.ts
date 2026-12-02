@@ -1,3 +1,4 @@
+import './instrument';
 /** Long-running server entrypoint (local dev, Docker/VPS). On Vercel the entrypoint is api/index.ts instead. */
 import { closeDb } from './db';
 import { config } from './config';
