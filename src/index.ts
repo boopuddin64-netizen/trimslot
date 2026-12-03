@@ -1,4 +1,5 @@
 import './instrument';
+import { flush } from '@sentry/node';
 /** Long-running server entrypoint (local dev, Docker/VPS). On Vercel the entrypoint is api/index.ts instead. */
 import { closeDb } from './db';
 import { config } from './config';
@@ -46,6 +47,7 @@ async function main() {
       try { await closeDb(); } catch { /* ignore */ }
       logger.info('shutdown_complete', { error: err ? String(err.message) : undefined });
       await flushPostHogLogs();
+      await flush(2000);
       process.exit(err ? 1 : 0);
     });
     (server as any).closeIdleConnections?.();

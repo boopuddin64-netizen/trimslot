@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import bcrypt from 'bcryptjs';
 import helmet from 'helmet';
 import { basename } from 'path';
+import { flush, setupExpressErrorHandler } from '@sentry/node';
 import { Db, isUniqueViolation } from './db';
 import { config, TIMEZONE } from './config';
 import { AppError, badRequest, conflict, notFound } from './errors';
@@ -936,6 +937,8 @@ export function createApp(db: Db) {
     },
   }));
 
+  // Sentry captures unexpected server errors here (after every route, before the response handler). It passes the error on unchanged.
+  setupExpressErrorHandler(app);
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof AppError) {
       if (err.status >= 500) logger.error('app_error', { rid: (_req as any).rid, path: _req.path, code: err.code, status: err.status, detail: err.details ?? null });
@@ -944,7 +947,8 @@ export function createApp(db: Db) {
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: { code: 'BAD_JSON', message: 'We could not read that request. Try again.' } });
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: { code: 'TOO_LARGE', message: 'That request is too big. Send less.' } });
     logger.error('unhandled_error', { rid: (_req as any).rid, path: _req.path, err: String(err?.message || err), code: err?.code, stack: config.isProd ? undefined : String(err?.stack || '').split('\n').slice(0, 5).join(' | ') });
-    res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong on our side. Please try again.' } });
+    // Serverless: wait (briefly) for the error report to leave before the response, so the function does not freeze with it still queued.
+    flush(2000).finally(() => res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong on our side. Please try again.' } }));
   });
   return app;
 }
