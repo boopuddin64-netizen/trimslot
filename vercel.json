@@ -155,5 +155,10 @@
       "destination": "/#/b/:code",
       "permanent": false
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  }
 }
