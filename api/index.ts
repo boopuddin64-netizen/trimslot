@@ -1,3 +1,4 @@
+import '../src/instrument';
 /**
  * Vercel serverless entrypoint. vercel.json rewrites /api/* and /healthz to this single function, which wraps the
  * same Express app used everywhere else. The static frontend in /public is served by Vercel's CDN.

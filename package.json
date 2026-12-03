@@ -67,7 +67,8 @@
     "posthog-js": "^1.453.2",
     "qrcode": "^1.5.4",
     "web-push": "^3.6.7",
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "@sentry/node": "^10.57.0"
   },
   "engines": {
     "node": ">=18"
