@@ -225,10 +225,10 @@ export function createApp(db: Db) {
       useDefaults: false,
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", 'https://va.vercel-scripts.com', 'https://*.posthog.com'],   // same sources as vercel.json; no inline scripts (style stays inline for the SPA's style="" attributes)
+        scriptSrc: ["'self'", 'https://va.vercel-scripts.com', 'https://*.posthog.com', 'https://cdn.jsdelivr.net'],   // same sources as vercel.json; no inline scripts (style stays inline for the SPA's style="" attributes)
         styleSrc: ["'self'", "'unsafe-inline'"], // the SPA uses inline style="" attributes
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],    // barber photo URLs are arbitrary https images
-        connectSrc: ["'self'", 'https://vitals.vercel-insights.com', 'https://va.vercel-analytics.com', 'https://*.posthog.com'],
+        connectSrc: ["'self'", 'https://vitals.vercel-insights.com', 'https://va.vercel-analytics.com', 'https://*.posthog.com', 'https://*.ingest.de.sentry.io'],
         workerSrc: ["'self'", 'blob:', 'data:'],
         formAction: ["'self'"],
         frameAncestors: ["'none'"],
