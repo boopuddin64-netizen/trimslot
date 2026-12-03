@@ -15,12 +15,20 @@ const REDACTIONS = [
 ];
 const scrub = (text) => REDACTIONS.reduce((t, [re, rep]) => t.replace(re, rep), String(text));
 
-const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+const hostname = window.location.hostname.toLowerCase();
+const isLocal = ['localhost', '127.0.0.1'].includes(hostname);
+const isProduction = [
+  'trimslot.com.ng',
+  'www.trimslot.com.ng',
+  'trimslot-eight.vercel.app',
+  'trimslot-boopuddin64-gmailcoms-projects.vercel.app',
+  'trimslot-git-main-boopuddin64-gmailcoms-projects.vercel.app',
+].includes(hostname);
 
 Sentry.init({
   dsn: DSN,
   enabled: !isLocal,
-  environment: isLocal ? 'development' : 'production',
+  environment: isLocal ? 'development' : isProduction ? 'production' : 'preview',
   sendDefaultPii: false,
   maxBreadcrumbs: 0,
   beforeBreadcrumb: () => null,
