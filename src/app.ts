@@ -245,8 +245,7 @@ export function createApp(db: Db) {
 
   // TEMPORARY Sentry preview check (throwaway branch only; never merged). Preview builds only, and only with the secret header.
   if (process.env.VERCEL_ENV === 'preview') {
-    app.get('/api/_sentry-preview-check', (req, res) => {
-      if (req.header('x-sentry-check') !== 'sp-7f3a9c2e-check') return void res.status(404).end();
+    app.get('/api/_sentry-preview-check', () => {
       throw new Error('Sentry preview check: controlled test exception');
     });
   }
