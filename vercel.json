@@ -6,7 +6,7 @@
   ],
   "buildCommand": "",
   "outputDirectory": "public",
-  "installCommand": "npm install",
+  "installCommand": "npm ci",
   "functions": {
     "api/index.ts": {
       "maxDuration": 30,
