@@ -4,7 +4,14 @@
   const methods = 'capture identify reset register unregister getFeatureFlag isFeatureEnabled onFeatureFlags'.split(' ');
   const posthog = window.posthog = window.posthog || [];
   methods.forEach((method) => {
-    if (!posthog[method]) posthog[method] = function () { posthog.push([method].concat(Array.from(arguments))); };
+    if (!posthog[method]) posthog[method] = function () {
+      const args = Array.from(arguments);
+      // Keep identity pseudonymous. Never send a person's name, email or phone to product analytics.
+      if (method === 'identify' && args[1] && typeof args[1] === 'object') {
+        args[1] = { role: String(args[1].role || 'unknown') };
+      }
+      posthog.push([method].concat(args));
+    };
   });
 
   fetch('/api/config', { credentials: 'same-origin' })
@@ -13,14 +20,20 @@
       const settings = config && config.posthog;
       if (!settings) {
         if (config && config.posthog_environment !== 'production') {
-          const variable = !settings?.key ? 'POSTHOG_KEY' : 'POSTHOG_HOST';
-          setTimeout(() => { throw new Error(`${variable} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once ${variable} is configured`); }, 0);
+          const variable = 'POSTHOG_KEY / POSTHOG_HOST';
+          setTimeout(() => { throw new Error(variable + ' is required for PostHog event delivery.'); }, 0);
         }
         return;
       }
       posthog._i = [[settings.key, {
         api_host: settings.host,
         defaults: '2026-08-30',
+        // Collect product events, but do not automatically capture clicks/forms or record screens
+        // until a consent and masking review has been completed.
+        autocapture: false,
+        disable_session_recording: true,
+        capture_pageview: true,
+        capture_pageleave: true,
         capture_exceptions: {
           capture_unhandled_errors: true,
           capture_unhandled_rejections: true,
