@@ -39,7 +39,7 @@ The QA branch has no branch-specific Preview secrets. Do not copy production dat
 
 ### B. Vercel — required
 - Project: `trimslot`; configured function region in `vercel.json` is `lhr1`.
-- Production domain must match `APP_BASE_URL).
+- Verified production domains: `www.trimslot.com.ng` and `trimslot.com.ng` (apex redirects to `www`). Set `APP_BASE_URL=https://www.trimslot.com.ng`.
 - Set required variables in the correct environment and redeploy after changes.
 - Verify: deployment is Ready; `/healthz?deep=1` reports app and database healthy; HTTPS and security headers are present.
 - Preview must use an isolated database and test-only credentials. Do not point Preview at Production.
@@ -47,7 +47,7 @@ The QA branch has no branch-specific Preview secrets. Do not copy production dat
 ### C. Paystack — runtime dependency; transactions disabled in Stage 1
 - Vercel variable: `PAYSTACK_SECRET_KEY`; use test mode for integration verification.
 - Test webhook: `https://<production-host>/api/payments/webhook` configured in Paystack Test Webhook URL.
-- Set `NODEJS_HELPERS=0) for raw-body HMAC verification.
+- Set `NODEJS_HELPERS=0` for raw-body HMAC verification.
 - Verify webhook delivery and signature handling using a Paystack test event/test transaction only.
 - Stage 1 release control: no customer online checkout, no real charge, no plan purchase. Keep live key out of Preview and do not switch to live mode.
 - Barber subaccounts are only required when online settlements are formally enabled in a later stage.
@@ -56,7 +56,7 @@ The QA branch has no branch-specific Preview secrets. Do not copy production dat
 - Vercel variables: `RESEND_API_KEY`, `MAIL_FROM`.
 - Sender: `TrimSlot <notifications@mail.trimslot.com.ng>`.
 - Verify the sending domain `mail.trimslot.com.ng` in Resend and confirm SPF/DKIM records; publish a DMARC policy appropriate to the domain.
-- Current production flag is `EMAIL_VERIFICATION_REQUIRED=true), while the API key is empty. This is a launch blocker for email verification.
+- Current production flag is `EMAIL_VERIFICATION_REQUIRED=true`, while the API key is empty. This is a launch blocker for email verification.
 - Verify: send a real test message to an owner-controlled inbox; confirm delivery, sender identity, OTP validity/expiry and resend/attempt limits. Do not disable verification merely to bypass a failed mail integration.
 
 ### E. Web Push — optional for first operating test
