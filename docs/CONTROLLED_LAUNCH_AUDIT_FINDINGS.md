@@ -57,7 +57,8 @@ Do not copy Production secrets into Preview or point Preview at the live databas
 - Sentry browser and backend SDK setup is present, with request/user-data scrubbing and separate preview/production environments.
 - Sentry DSN is configured for Preview and Production on Vercel, but no controlled test event has been verified.
 - PostHog project health currently reports zero active, non-dismissed health issues.
-- PostHog project settings still have autocapture opted in and session recording opted in. The QA browser bootstrap explicitly disables both. Keep the project-level setting mismatch visible until a controlled review and approved project-level change.
+- PostHog project settings still have autocapture opted in and session recording opted in. The current Production `main` branch does not disable either option, and `public/app.js` sends each signed-in user's name and email as PostHog person properties. Treat this as a live privacy risk until corrected and verified.
+- The QA branch browser bootstrap disables autocapture and session recording and ignores `identify` calls. These safeguards are not live on Production because the PR is still unmerged.
 - No real user/session recording test should be run before the privacy configuration is reconciled.
 
 ## Next actions, in order
