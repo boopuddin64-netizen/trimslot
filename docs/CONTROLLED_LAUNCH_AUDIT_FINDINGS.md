@@ -32,9 +32,9 @@ The live `platform_settings` row currently reports:
 | TrimSlot minimum charge | ₦10 | ₦0 |
 | Commission ledger | Enabled | No charge should accrue while the charge is zero |
 
-The server enforces the online-payment, pay-on-arrival, plans and credits feature flags. However, the current live values do not meet the agreed Stage 1 rollout. The global charge is also non-zero. No settings were changed.
+The server enforces the online-payment, pay-on-arrival, plans and credits feature flags. Turning `feature_plans` or `feature_credits` OFF would also block existing entitlements, so those flags should not be switched off as a shortcut. Read-only counts found 4 active plan purchases, 6 active approved plans and 4 available session credits. Stage 1 can block new plan purchases by switching online payments OFF while preserving existing plan/credit use. A separate plan-purchase flag will be needed for Stage 2, when online booking payments return but plan purchases must remain off. The global charge is also non-zero. No settings were changed.
 
-The active fee implementation calculates pay-on-arrival commission from the TrimSlot charge. There are currently no per-barber fee overrides, so setting the global charge to zero would remove that charge basis for the inspected barbers. Stage 1 settings still require an explicitly approved admin change and a post-change read-back.
+The active fee implementation calculates pay-on-arrival commission from the TrimSlot charge. There are currently no per-barber fee overrides, so setting the global charge to zero would remove that charge basis for the inspected barbers. One accrued commission ledger row totals ₦14.50; preserve it rather than clearing it. There are 3 initiated online payment rows, all older than 24 hours, and none created in the last 24 hours; reconcile their references/status before switching off online payment initialization. Stage 1 settings still require an explicitly approved admin change and a post-change read-back.
 
 ### 2. Supabase Auth is not migrated
 
