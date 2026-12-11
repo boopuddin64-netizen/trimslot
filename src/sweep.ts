@@ -6,7 +6,7 @@ import { sendLedgerReminders } from './ledger';
 import { runSmartTick } from './smart';
 import { flushPush } from './push';
 import { autoApproveDueRefunds } from './refundFlow';
-import { flushAdminPush } from './adminNotify';
+import { flushAdminPush, adminEvent } from './adminNotify';
 import { runRetentionIfDue } from './retention';
 import { getSettings } from './plans';
 import { escalateUnansweredHelp } from './help';
@@ -24,9 +24,19 @@ export async function runSweep(db: Db): Promise<{ payments_reconciled: { checked
   const retention = await runRetentionIfDue(db).catch(() => null);
   const rl = { rowCount: retention?.rate_limits ?? 0 }; const ev = { rowCount: (retention?.bad_payment_events ?? 0) + (retention?.old_payment_events ?? 0) };
   // Payments flagged NEEDS_REFUND whose gateway refund call failed earlier get another try; abandoned never-paid plan checkouts are dropped after 2 days.
-  const due = await db.many<{ reference: string }>(`SELECT reference FROM payments WHERE refund_status='NEEDS_REFUND' AND COALESCE(refund_reason,'') <> 'Amount mismatch' LIMIT 20`);
+  // Waiting refunds are retried on events (an incoming payment, a top-up), and here once an hour as a backstop, not every minute.
+  // The 1-minute timer hits this every minute, so only the first hit in each hour does the work.
   let refunds_retried = 0;
-  for (const d of due) if ((await requestRefund(db, d.reference)) === 'requested') refunds_retried++;
+  if (new Date().getUTCMinutes() < 2) {
+    const { retryQueuedRefunds } = await import('./debtPayments');
+    const barbers = await db.many<{ barber_id: number }>(`SELECT DISTINCT barber_id FROM payments WHERE refund_status='NEEDS_REFUND' AND barber_id IS NOT NULL`);
+    for (const b of barbers) refunds_retried += await retryQueuedRefunds(db, b.barber_id);
+    const orphans = await db.many<{ reference: string }>(`SELECT reference FROM payments WHERE refund_status='NEEDS_REFUND' AND barber_id IS NULL AND COALESCE(refund_reason,'') <> 'Amount mismatch' LIMIT 20`);
+    for (const d of orphans) if ((await requestRefund(db, d.reference)) === 'requested') refunds_retried++;
+    // A refund that has waited 48 hours for the barber's money: the admin contacts the customer. Once per payment.
+    const overdue = await db.many<{ reference: string }>(`SELECT p.reference FROM payments p WHERE p.refund_status='NEEDS_REFUND' AND EXISTS (SELECT 1 FROM refund_ledger l WHERE l.payment_id=p.id AND l.event='FAILED' AND l.note LIKE 'WAITING%' AND l.created_at < now() - interval '48 hours')`);
+    for (const o of overdue) await adminEvent(db, 'REFUND_QUEUED', 'A refund has waited 48 hours', `The refund for payment ${o.reference} is still waiting for money in the barber's account. Please contact the customer.`, { link: '/admin.html#/payments?filter=needs_refund', refKey: 'queued:' + o.reference, dedupeHours: 48 }).catch(() => null);
+  }
   // Refunds sent but not confirmed after two hours (missed webhook): asked of Paystack directly.
   const refunds_stuck = await settleStuckRefunds(db).catch(() => ({ checked: 0, confirmed: 0, waiting_without_id: 0 }));
   // Abandoned never-paid plan checkouts are dropped after 2 days - but NEVER one the gateway may have charged:

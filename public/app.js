@@ -581,7 +581,7 @@ function custMoney(b) {
 }
 function barberMoney(b) {
   const m = b.money; if (!m) return '';
-  if (m.mode === 'ONLINE' && m.payout_kobo != null) return `<div class="money" aria-label="Your earnings">${mrow('Price', naira(m.price_kobo))}${m.barber_fee_kobo ? mrow('Paystack fee', '−' + naira(m.barber_fee_kobo)) : ''}${mrow('TrimSlot charge', '−' + naira(m.platform_charge_kobo))}${mrow('You receive', naira(m.payout_kobo), 'tot')}</div>`;
+  if (m.mode === 'ONLINE' && m.payout_kobo != null) return `<div class="money" aria-label="Your earnings">${mrow('Price', naira(m.price_kobo))}${m.barber_fee_kobo ? mrow('Paystack fee', '−' + naira(m.barber_fee_kobo)) : ''}${mrow('TrimSlot charge', '−' + naira(m.platform_charge_kobo))}${m.commission_taken_kobo ? mrow('Off-app commission taken', '−' + naira(m.commission_taken_kobo)) : ''}${mrow('You receive', naira(m.payout_kobo), 'tot')}</div>`;
   if (m.mode === 'ON_ARRIVAL' && m.platform_charge_kobo) return `<div class="money" aria-label="Your earnings">${mrow('Customer pays you', naira(m.price_kobo))}${mrow('TrimSlot charge', naira(m.platform_charge_kobo))}${mrow('Added to your balance', naira(m.commission_owed_kobo), 'tot')}</div>`;
   return '';
 }
@@ -1745,15 +1745,34 @@ document.addEventListener('click', (ev) => {
 
 /* ---------- barber: platform balance owed (off-app commission ledger) ---------- */
 async function barberBalance() {
-  const r = await api('/barber/ledger');
+  const [r, q, stmt] = await Promise.all([api('/barber/ledger'), api('/barber/refund-queue'), api('/barber/statement')]);
   const st = { ACCRUED: ['b-amber', 'Owed'], SETTLED: ['b-green', 'Settled'], WAIVED: ['b-blue', 'Waived'] };
+  const queueCard = q.queued_kobo > 0 ? `<div class="card" id="refund-queue"><div class="muted small">REFUNDS WAITING FOR MONEY IN YOUR ACCOUNT</div>
+      <div style="font-size:28px;font-weight:800;margin:4px 0">${naira(q.queued_kobo)}</div>
+      <div class="small muted">These are refunds to customers that your account could not cover yet. They go out in the order they came in, as soon as money arrives. You can pay them now with a Paystack link; the money goes straight into your account.</div>
+      <div class="small" style="margin-top:8px">${q.refunds.map((x) => `<div class="row between" style="margin-top:4px"><span>Payment ${esc(x.reference)}</span><b>${naira(x.amount_kobo)}</b></div>`).join('')}</div>
+      <div class="btns end" style="margin-top:10px"><button class="btn" id="top-up">Pay refunds now</button></div></div>` : '';
   app.innerHTML = `${pendingBanner()}<a href="#/profile" class="back">${ic('back', 'sm')} Profile</a><h1>Platform balance owed</h1>
+    ${queueCard}
     <div class="card"><div class="muted small">YOU CURRENTLY OWE</div><div style="font-size:32px;font-weight:800;margin:4px 0">${naira(r.owed_kobo)}</div>
       <div class="small muted">When a customer pays outside the app (cash or transfer) and you complete the booking, we add TrimSlot's charge here. We take it out of your next online payments and plan sales. You do not need to send money.</div></div>
     ${r.blocked.blocked ? `<div class="warn notice">${ic('warn')}<div><b>Pay on arrival is paused for your shop.</b><div class="small">Your balance ${esc(r.blocked.reason || '')}. Customers can still pay online. When you clear the balance, pay on arrival comes back.</div></div></div>` : ''}
+    <h2>Statement</h2>
+    <div class="card"><div class="small muted">${esc(stmt.settlement_note)}</div>
+      <div class="row between" style="margin-top:8px"><b>In your account so far</b><b>${naira(stmt.balance_kobo)}</b></div></div>
+    ${stmt.lines.length ? stmt.lines.map((l) => `<div class="card"><div class="row between"><b>${esc(l.description)}</b><span class="small muted">${lagosStamp(l.at)}</span></div>
+      <div class="small muted" style="margin-top:4px">${esc(l.status)}${l.reference ? ' · ' + esc(l.reference) : ''}</div>
+      ${l.details ? `<div class="small muted">${l.details.price_kobo != null ? 'Price ' + naira(l.details.price_kobo) : ''}${l.details.paystack_fee_kobo ? ' · Paystack fee −' + naira(l.details.paystack_fee_kobo) : ''}${l.details.trimslot_charge_kobo ? ' · TrimSlot charge −' + naira(l.details.trimslot_charge_kobo) : ''}${l.details.commission_taken_kobo ? ' · Commission taken −' + naira(l.details.commission_taken_kobo) : ''}</div>` : ''}
+      <div class="row between" style="margin-top:4px"><span class="small muted">${l.balance_kobo == null ? 'Not money in your account' : 'Balance ' + naira(l.balance_kobo)}</span><b>${l.in_kobo ? '+' + naira(l.in_kobo) : l.out_kobo ? '−' + naira(l.out_kobo) : ''}</b></div></div>`).join('') : '<div class="empty"><b>No payments yet</b></div>'}
     <h2>Entries</h2>${r.entries.length ? r.entries.map((e) => `<div class="card"><div class="row between"><b>${e.kind === 'ADJUSTMENT' ? 'Adjustment' : e.booking_id ? `<a href="#/b/${e.booking_id}">Booking #${e.booking_id}</a>` : 'Commission'}</b><span class="badge ${st[e.status][0]}">${st[e.status][1]}</span></div>
       <div class="row between" style="margin-top:4px"><span class="small muted">${esc(e.note || '')}</span><b>${naira(e.amount_kobo)}</b></div>
       <div class="small muted" style="margin-top:4px">${lagosStamp(e.created_at)}${e.status === 'ACCRUED' && e.remaining_kobo < e.amount_kobo ? ' · ' + naira(e.remaining_kobo) + ' still owed' : ''}${e.settled_at ? ' · cleared ' + lagosStamp(e.settled_at) : ''}</div></div>`).join('') : '<div class="card muted center">You owe nothing. Commission shows here after you complete a booking that was paid outside the app.</div>'}`;
+  const tu = $('#top-up');
+  if (tu) tu.onclick = async () => {
+    tu.disabled = true;
+    try { const x = await api('/barber/top-up', { method: 'POST', body: {} }); location.href = x.authorization_url; }
+    catch (e) { tu.disabled = false; fail(e); }
+  };
 }
 
 /* ---------- notifications ---------- */

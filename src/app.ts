@@ -1,3 +1,5 @@
+import { queuedRefundsKobo, startTopUp } from './debtPayments';
+import { barberStatement } from './barberStatement';
 import { z } from 'zod';
 import express, { NextFunction, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
@@ -85,7 +87,15 @@ export async function paymentIssues(db: Db, ids: number[]): Promise<Map<number, 
   for (const r of rows) m.set(r.booking_id, r);
   return m;
 }
-async function decorate(db: Db, b: BookingRow, opts: { forBarber?: boolean; queue?: BookingRow[]; memo?: Memo; issues?: Map<number, { refund_reason: string; refund_status: string }> } = {}) {
+/** Commission taken at checkout, per booking, for a whole list in one query (lists pass this to decorate). */
+async function commissionTakenMap(db: Db, ids: number[]): Promise<Map<number, number>> {
+  const m = new Map<number, number>();
+  if (!ids.length) return m;
+  const rows = await db.many<{ booking_id: number; n: number }>(`SELECT booking_id, COALESCE(SUM(debt_netted_kobo),0)::int AS n FROM payments WHERE booking_id = ANY($1::int[]) AND status='SUCCESS' GROUP BY booking_id`, [[...new Set(ids)]]);
+  for (const r of rows) m.set(r.booking_id, r.n);
+  return m;
+}
+async function decorate(db: Db,  b: BookingRow, opts: { forBarber?: boolean; queue?: BookingRow[]; memo?: Memo; issues?: Map<number, { refund_reason: string; refund_status: string }>; taken?: Map<number, number> } = {}) {
   const memo = opts.memo;
   const barberQ = () => db.maybeOne('SELECT b.id, b.shop_name, b.location, u.name AS barber_name, u.phone AS barber_phone FROM barbers b JOIN users u ON u.id=b.user_id WHERE b.id=$1', [b.barber_id]);
   let barberP: Promise<any>;
@@ -119,7 +129,12 @@ async function decorate(db: Db, b: BookingRow, opts: { forBarber?: boolean; queu
   // Money lines. Customer: price + booking fee = what they pay. Barber: their Paystack share and the platform charge come out of the payout.
   if (b.payment_option === 'ONLINE') {
     if (opts.forBarber) out.money = b.payout_kobo == null ? { mode: 'ONLINE', price_kobo: b.price_kobo }
-      : { mode: 'ONLINE', price_kobo: b.price_kobo, barber_fee_kobo: b.barber_fee_kobo, platform_charge_kobo: b.platform_charge_kobo, payout_kobo: b.payout_kobo };
+      : await (async () => {
+          // Commission taken at checkout, so "You receive" is what Paystack actually paid. Lists pass the batch in opts.taken.
+          const taken = opts.taken ? (opts.taken.get(b.id) ?? 0)
+            : ((await db.maybeOne<{ n: number }>(`SELECT COALESCE(SUM(debt_netted_kobo),0)::int AS n FROM payments WHERE booking_id=$1 AND status='SUCCESS'`, [b.id]))?.n ?? 0);
+          return { mode: 'ONLINE', price_kobo: b.price_kobo, barber_fee_kobo: b.barber_fee_kobo, platform_charge_kobo: b.platform_charge_kobo, commission_taken_kobo: taken, payout_kobo: (b.payout_kobo ?? 0) - taken };
+        })();
     else out.money = { mode: 'ONLINE', price_kobo: b.price_kobo, booking_fee_kobo: b.booking_fee_kobo, total_kobo: b.price_kobo + b.booking_fee_kobo };
   } else if (b.payment_option === 'ON_ARRIVAL') {
     if (opts.forBarber) { const f = Number((await getSettingsCached(db)).commission_factor); out.money = { mode: 'ON_ARRIVAL', price_kobo: b.price_kobo, platform_charge_kobo: b.platform_charge_kobo, commission_owed_kobo: Math.round(b.platform_charge_kobo * f) }; }
@@ -669,6 +684,17 @@ export function createApp(db: Db) {
   const bid = (req: Request) => req.user!.barberId!;
 
   /** What this barber owes the platform for bookings paid outside the app (netted automatically against the next in-app payments). */
+  /** Refunds waiting for money in this barber's account, and the total the top-up link must cover. */
+  barberR.get('/refund-queue', wrap(async (req, res) => {
+    const id = bid(req);
+    const refunds = await db.many(`SELECT reference, created_at, CASE WHEN refund_amount_kobo IS NOT NULL THEN refund_amount_kobo ELSE COALESCE(price_kobo, amount_kobo - COALESCE(booking_fee_kobo, 0)) END AS amount_kobo FROM payments WHERE barber_id=$1 AND refund_status='NEEDS_REFUND' AND COALESCE(refund_reason,'') <> 'Amount mismatch' ORDER BY id`, [id]);
+    res.json({ queued_kobo: await queuedRefundsKobo(db, id), refunds });
+  }));
+
+  /** A payment link for the queued refunds. The money goes into this barber's own subaccount. */
+  barberR.post('/top-up', wrap(async (req, res) => res.json(await startTopUp(db, bid(req)))));
+  barberR.get('/statement', wrap(async (req, res) => res.json(await barberStatement(db, bid(req)))));
+
   barberR.get('/ledger', wrap(async (req, res) => {
     const st = await getSettings(db); const id = bid(req);
     const entries = await db.many(`SELECT l.id, l.booking_id, l.kind, l.amount_kobo, l.remaining_kobo, l.status, l.note, l.created_at, l.settled_at FROM commission_ledger l WHERE l.barber_id=$1 ORDER BY l.id DESC LIMIT 100`, [id]);
@@ -839,12 +865,13 @@ export function createApp(db: Db) {
     const date = lagosDate();
     const q = await orderedQueue(db, bid(req), date);
     const memo = newMemo();
-    const dec = (b: BookingRow) => decorate(db, b, { forBarber: true, queue: q, memo });
+    const dec = (b: BookingRow) => decorate(db, b, { forBarber: true, queue: q, memo, taken });
     const serving = q.find((b) => b.status === 'IN_SERVICE');
     const rest = q.filter((b) => b.status !== 'IN_SERVICE');
     // Barbers never see unpaid Pay-now holds or their expired/abandoned ("Incomplete") leftovers - those are customer-side only.
     const doneRows = await db.many<BookingRow>(`SELECT * FROM bookings WHERE barber_id=$1 AND date=$2 AND status IN ('COMPLETED','NO_SHOW','NOT_SERVED','CANCELLED') AND ${barberVisible()} ORDER BY start_min`, [bid(req), date]);
     const completed = doneRows.filter((b) => b.status === 'COMPLETED');
+    const taken = await commissionTakenMap(db, [...q, ...doneRows].map((b) => b.id));
     res.json({
       date, now: clock.now().toISOString(),
       now_serving: serving ? await dec(serving) : null,
@@ -861,7 +888,8 @@ export function createApp(db: Db) {
       ? await db.many<BookingRow>(`SELECT * FROM bookings WHERE barber_id=$1 AND date=$2 AND ${barberVisible()} ORDER BY start_min`, [bid(req), date])
       : await db.many<BookingRow>(`SELECT * FROM bookings WHERE barber_id=$1 AND date>=$2 AND ${barberVisible()} ORDER BY date, start_min LIMIT 200`, [bid(req), lagosDate()]));
     const memo = newMemo();
-    res.json({ bookings: await Promise.all(rows.map((b) => decorate(db, b, { forBarber: true, memo }))) });
+    const taken = await commissionTakenMap(db, rows.map((b) => b.id));
+    res.json({ bookings: await Promise.all(rows.map((b) => decorate(db, b, { forBarber: true, memo, taken }))) });
   }));
   const ownedBarberBooking = async (req: Request) => {
     const id = Number(req.params.id);
@@ -902,10 +930,11 @@ export function createApp(db: Db) {
     const u = await db.one('SELECT id, name, phone, email, avatar_url, created_at FROM users WHERE id=$1', [cid]);
     const hist = await db.many<BookingRow>(`SELECT * FROM bookings WHERE barber_id=$1 AND customer_id=$2 AND ${barberVisible()} ORDER BY date DESC, start_min DESC`, [bid(req), cid]);
     const completed = hist.filter((h) => h.status === 'COMPLETED');
+    const taken = await commissionTakenMap(db, hist.map((h) => h.id));
     res.json({
       customer: { ...u, total_visits: completed.length, last_visit: completed[0]?.date ?? null, no_shows: hist.filter((h) => h.status === 'NO_SHOW').length, total_spent_kobo: completed.reduce((a, b) => a + b.price_kobo, 0) },
       insights: await getCustomerInsights(db, bid(req), cid),
-      bookings: await Promise.all(hist.map((b) => decorate(db, b, { forBarber: true, memo: newMemo() }))),
+      bookings: await Promise.all(hist.map((b) => decorate(db, b, { forBarber: true, memo: newMemo(), taken }))),
     });
   }));
   registerSmart(api, barberR, db, wrap, (b, o) => decorate(db, b, o), limits);

@@ -45,6 +45,8 @@ export async function planCheckoutSplit(c: Conn, barber: { id: number; paystack_
     const open = Math.max(0, (await outstandingKobo(c, barber.id)) - (await reservedKobo(c, barber.id)));
     netted = nettableKobo({ amountKobo: bd.price_kobo, feeKobo: bd.barber_fee_kobo + bd.platform_charge_kobo, outstandingKobo: open, minPayoutPercent: s.min_barber_payout_percent });
   }
+  // No debt share at checkout: TrimSlot never pays a refund, so nothing is owed to it from the barber's payments.
+  // Refunds the barber cannot cover wait in the queue, and are cleared by a top-up link.
   // Paystack sends (amount - transaction_charge) to the barber, so the charge is everything that is NOT the barber's payout.
   const charge = bd.total_kobo - bd.payout_kobo + netted;
   return { fee: bd.platform_charge_kobo, netted, charge };

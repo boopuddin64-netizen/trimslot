@@ -302,11 +302,11 @@ export async function processReference(db: Db, reference: string, o: { force?: b
         const pp = await t.maybeOne<any>('SELECT customer_id, plan_name FROM plan_purchases WHERE id=$1', [pay.plan_purchase_id]);
         if (pp) await notify(t, pp.customer_id, 'PAYMENT_SUCCESS', 'We got a second payment. Your refund is coming.', `We received a second payment for your plan "${pp.plan_name}". Your plan is already active, so we are sending the extra ${naira(pay.amount_kobo)} back to you.`);
       }
-      else await applyNettingForPayment(t, pay.id);
+      else { await applyNettingForPayment(t, pay.id); }
       return r;
     }
     const bookingOutcome = await applyVerifiedPayment(t, pay.booking_id, 'PAYSTACK', reference);
-    if (bookingOutcome === 'confirmed') await applyNettingForPayment(t, pay.id);
+    if (bookingOutcome === 'confirmed') { await applyNettingForPayment(t, pay.id); }
     return bookingOutcome;
   });
   if (outcome === null) {
@@ -348,11 +348,25 @@ export function refundAmountKobo(serviceKobo: number | null | undefined, partial
   return Math.max(0, Number(partialKobo ?? serviceKobo) || 0);
 }
 
+/** Paystack refused because the barber's account has too little money right now: a wait, not a failure.
+ *  The wording is a guess until Paystack's real message is confirmed (see the open questions). */
+export function isWaitingForFunds(e: any): boolean {
+  const gateway = String((e?.details as any)?.gateway_message || '');   // Paystack's own words, kept by paystackFetch
+  return /insufficient|not enough|balance|funds/i.test(gateway + ' ' + String(e?.message || ''));
+}
+
+async function notifyBarberRefundWaiting(db: Db, barberId: number, reference: string, amountKobo: number): Promise<void> {
+  const b = await db.maybeOne<{ user_id: number }>('SELECT user_id FROM barbers WHERE id=$1', [barberId]);
+  if (!b) return;
+  await notify(db, b.user_id, 'REFUND_WAITING_FUNDS', 'A customer refund is waiting',
+    `A refund of ₦${(amountKobo / 100).toLocaleString('en-NG')} is waiting for money in your account (payment ${reference}). Use "Top up" on your balance page to pay it now, or it goes out when your next payment comes in.`);
+}
+
 export async function requestRefund(db: Db, reference: string): Promise<'requested' | 'failed' | 'not_needed'> {
   // Two automatic retries after the initial attempt. FAILED ledger rows are durable attempt records.
   const existing = await db.maybeOne<{ id: number }>('SELECT id FROM payments WHERE reference=$1', [reference]);
   if (!existing) return 'not_needed';
-  const failedAttempts = await db.maybeOne<{ n: number }>(`SELECT COUNT(*)::int AS n FROM refund_ledger WHERE payment_id=$1 AND event='FAILED'`, [existing.id]);
+  const failedAttempts = await db.maybeOne<{ n: number }>(`SELECT COUNT(*)::int AS n FROM refund_ledger WHERE payment_id=$1 AND event='FAILED' AND note NOT LIKE 'WAITING%'`, [existing.id]);
   if ((failedAttempts?.n ?? 0) >= 3) {
     await adminEvent(db, 'REFUND_FAILED', 'Refund requires admin review', `The automatic refund attempts for payment ${reference} have been exhausted. Review the refund in Payments; it will not be retried automatically.`,
       { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference });
@@ -376,12 +390,22 @@ export async function requestRefund(db: Db, reference: string): Promise<'request
     }
   } catch (e: any) {
     // The gateway refused or was unreachable: hand the claim back so the next try (sweeper / admin) can go again.
+    const waiting = isWaitingForFunds(e);
     await db.tx(async (t) => {
       const reset = await t.query(`UPDATE payments SET refund_status='NEEDS_REFUND', refund_requested_at=NULL, refund_error=$2 WHERE id=$1 AND refund_status='REFUND_REQUESTED'`,
         [claim.id, String(e?.message || 'refund failed').slice(0, 300)]);
       if (reset.rowCount) await t.query(`INSERT INTO refund_ledger (payment_id, reference, event, amount_kobo, note) VALUES ($1,$2,'FAILED',$3,$4)`,
-        [claim.id, reference, net, String(e?.message || 'Paystack refund request failed').slice(0, 250)]);
+        [claim.id, reference, net, (waiting ? 'WAITING: ' : '') + String(e?.message || 'Paystack refund request failed').slice(0, 250)]);
     }).catch((ledgerError) => logger.error('refund_failed_attempt_atomic_write_failed', { ref: reference, err: String(ledgerError?.message).slice(0, 120) }));
+    if (waiting) {
+      // The first wait tells the barber once. Waits never use up the three attempts; the admin hears only after 48 hours.
+      const seen = await db.maybeOne<{ n: number }>(`SELECT COUNT(*)::int AS n FROM refund_ledger WHERE payment_id=$1 AND note LIKE 'WAITING%'`, [claim.id]).catch(() => null);
+      if (!seen?.n) {
+        const owner = await db.maybeOne<{ barber_id: number | null }>('SELECT barber_id FROM payments WHERE id=$1', [claim.id]).catch(() => null);
+        if (owner?.barber_id) await notifyBarberRefundWaiting(db, owner.barber_id, reference, net).catch(() => {});
+      }
+      return 'failed';
+    }
     // alert the admin once per payment per 12 h (the sweeper retries every minute; one alert is enough)
     await adminEvent(db, 'REFUND_FAILED', 'Paystack could not send the refund', `The refund for payment ${reference} did not go through (${String(e?.message || 'unknown error').slice(0, 120)}). We will try again by ourselves. Check Payments if it keeps failing.`,
       { link: '/admin.html#/payments?filter=needs_refund', refKey: 'payment:' + reference, dedupeHours: 12 });
@@ -526,6 +550,9 @@ export async function handleWebhook(db: Db, rawBody: Buffer, signature: string |
     // Never trust the payload's word: re-verify the reference with the gateway.
     const r = await processReference(db, reference);
     await log(r.result);
+    // A payment into the barber's account may cover refunds that are waiting: retry them now, oldest first.
+    const paid = await db.maybeOne<{ barber_id: number | null }>('SELECT barber_id FROM payments WHERE reference=$1', [reference]).catch(() => null);
+    if (paid?.barber_id) { const { retryQueuedRefunds } = await import('./debtPayments'); await retryQueuedRefunds(db, paid.barber_id).catch(() => 0); }
     if (r.result === 'unverified') return { status: 500, body: { error: 'Payment not settled yet' } };   // Paystack said "charged" but verify is not final: ask us again later (Paystack retries)
     return { status: 200, body: { received: true, result: r.result } };
   } catch (e: any) {
