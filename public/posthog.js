@@ -7,9 +7,8 @@
     if (!posthog[method]) posthog[method] = function () {
       const args = Array.from(arguments);
       // Keep identity pseudonymous. Never send a person's name, email or phone to product analytics.
-      if (method === 'identify' && args[1] && typeof args[1] === 'object') {
-        args[1] = { role: String(args[1].role || 'unknown') };
-      }
+      // Do not send stable user identifiers or person properties until a reviewed identity policy exists.
+      if (method === 'identify') return;
       posthog.push([method].concat(args));
     };
   });
