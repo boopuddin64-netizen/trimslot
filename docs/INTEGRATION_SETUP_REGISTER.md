@@ -12,18 +12,18 @@ Read from Vercel project `trimslot` on 11 December 2026. Only variable names, ta
 |---|---|---|---|
 | Database | `DATABASE_URL` | Production variable exists but is empty | Add the active Supabase transaction-pooler URI (port 6543) |
 | Application auth | `JWT_SECRET` | Production variable exists but is empty | Set a new random 32-byte+ secret; do not reuse another app's secret |
-| Public URL | `APP_BASE_URL` | Production and Preview variables exist but are empty | Set the actual TrimSlot HTTPS production URL; set a separate preview URL if a safe QA environment is provisioned |
+| Public URL | `APP_BASE_URL` | Production and Preview variables exist but are empty | Set `https://www.trimslot.com.ng`; set a separate preview URL only after a safe QA environment is provisioned |
 | Payment runtime | `PAYSTACK_SECRET_KEY` | Production variable exists but is empty | Add a Paystack **test** secret for controlled integration verification; keep live charges disabled in Stage 1 |
 | Webhook body | `NODEJS_HELPERS` | Production variable exists but is empty | Set to `0`; also present in `vercel.json` build.env |
 | Background jobs | `CRON_SECRET` | Production variable exists but is empty | Generate a unique secret (at least 16 chars); configure cron-job.org header |
 | Email verification | `EMAIL_VERIFICATION_REQUIRED` | Production is `true` | Keep enabled only after Resend sends a real verification email successfully |
 | Email provider | `RESEND_API_KEY` | Production variable exists but is empty | Add a domain-restricted Resend API key |
-| Email sender | `MAIL_FROM` | Production value is configured | Current sender is `TrimSlot <notifications@mail.trimslot.com.ng>`; retain only if the domain remains verified |
+| Email sender | `MAIL_FROM` | Production value is configured | Current configured sender is `Trimslot <notifications@mail.trimslot.com.ng>`; confirm the domain remains verified and standardise the display name to `TrimSlot` when updating the sender |
 | Web Push | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Production variables exist but are empty | Generate one VAPID key pair; keep private key secret; set subject to the production HTTPS URL or a monitored mailto address |
-| Admin access | `ADMIN_KEY` | Production variable exists but is empty | Set a separate random admin key; do not rely on the cron secret as the routine admin credential |
+| Admin access | `ADMIN_KEY` | Production variable exists but is empty | **Required for production boot and admin access.** Set a separate random admin key; do not reuse the cron secret |
 | Monitoring | `SENTRY_DSN`, `POSTHOG_KEY`, `POSTHOG_HOST` | Configured for Production and Preview | Already integrated; retain and verify privacy settings separately |
 
-**Important:** The current Vercel snapshot reports empty values for the required production runtime variables `DATABASE_URL`, `JWT_SECRET`, `APP_BASE_URL` and `PAYSTACK_SECRET_KEY`. Production boot therefore cannot be considered verified. Do not start owner testing against this configuration until these values are correctly populated and a new deployment passes the health check.
+**Important:** The current Vercel snapshot reports empty values for `DATABASE_URL`, `JWT_SECRET`, `PAYSTACK_SECRET_KEY` and `ADMIN_KEY`. These are production boot requirements, so Production boot cannot be considered verified. The explicit `APP_BASE_URL` value is also empty; the app can fall back to Vercel's system production URL, but the correct customer-facing URL is `https://www.trimslot.com.ng`, so set it explicitly to avoid callback/origin mismatch. Do not start owner testing against this configuration until the required values are populated and a new deployment passes the health check.
 
 The QA branch has no branch-specific Preview secrets. Do not copy production database credentials, JWT secrets or live payment credentials into Preview. A genuinely isolated test database and test credentials are required before using Preview for end-to-end testing.
 
@@ -56,7 +56,7 @@ The QA branch has no branch-specific Preview secrets. Do not copy production dat
 - Vercel variables: `RESEND_API_KEY`, `MAIL_FROM`.
 - Sender: `TrimSlot <notifications@mail.trimslot.com.ng>`.
 - Verify the sending domain `mail.trimslot.com.ng` in Resend and confirm SPF/DKIM records; publish a DMARC policy appropriate to the domain.
-- Current production flag is `EMAIL_VERIFICATION_REQUIRED=true`, while the API key is empty. This is a launch blocker for email verification.
+- Current production flag is `EMAIL_VERIFICATION_REQUIRED=true`, while the API key is empty. This blocks customer first-booking verification emails. Barber email verification is also required by the app's onboarding flow, so new barbers cannot complete verification until Resend is working.
 - Verify: send a real test message to an owner-controlled inbox; confirm delivery, sender identity, OTP validity/expiry and resend/attempt limits. Do not disable verification merely to bypass a failed mail integration.
 
 ### E. Web Push — optional for first operating test
