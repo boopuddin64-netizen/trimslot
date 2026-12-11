@@ -1745,7 +1745,7 @@ document.addEventListener('click', (ev) => {
 
 /* ---------- barber: platform balance owed (off-app commission ledger) ---------- */
 async function barberBalance() {
-  const [r, q, stmt] = await Promise.all([api('/barber/ledger'), api('/barber/refund-queue'), api('/barber/statement')]);
+  const [r, q, stmt, bank] = await Promise.all([api('/barber/ledger'), api('/barber/refund-queue'), api('/barber/statement'), api('/barber/settlements')]);
   const st = { ACCRUED: ['b-amber', 'Owed'], SETTLED: ['b-green', 'Settled'], WAIVED: ['b-blue', 'Waived'] };
   const queueCard = q.queued_kobo > 0 ? `<div class="card" id="refund-queue"><div class="muted small">REFUNDS WAITING FOR MONEY IN YOUR ACCOUNT</div>
       <div style="font-size:28px;font-weight:800;margin:4px 0">${naira(q.queued_kobo)}</div>
@@ -1757,12 +1757,15 @@ async function barberBalance() {
     <div class="card"><div class="muted small">YOU CURRENTLY OWE</div><div style="font-size:32px;font-weight:800;margin:4px 0">${naira(r.owed_kobo)}</div>
       <div class="small muted">When a customer pays outside the app (cash or transfer) and you complete the booking, we add TrimSlot's charge here. We take it out of your next online payments and plan sales. You do not need to send money.</div></div>
     ${r.blocked.blocked ? `<div class="warn notice">${ic('warn')}<div><b>Pay on arrival is paused for your shop.</b><div class="small">Your balance ${esc(r.blocked.reason || '')}. Customers can still pay online. When you clear the balance, pay on arrival comes back.</div></div></div>` : ''}
+    <h2>Paid to your bank</h2>
+    ${bank.error ? `<div class="card small muted">${esc(bank.error)}</div>` : bank.settlements.length ? bank.settlements.map((x) => `<div class="card"><div class="row between"><b>${naira(x.effective_amount_kobo)}</b><span class="small muted">${x.settlement_date ? esc(x.settlement_date) : ''}</span></div>
+      <div class="small muted">${esc(x.status)} · Paystack fees ${naira(x.total_fees_kobo)} · Settlement #${x.id}</div></div>`).join('') : '<div class="card small muted">No bank payouts yet.</div>'}
     <h2>Statement</h2>
     <div class="card"><div class="small muted">${esc(stmt.settlement_note)}</div>
       <div class="row between" style="margin-top:8px"><b>In your account so far</b><b>${naira(stmt.balance_kobo)}</b></div></div>
     ${stmt.lines.length ? stmt.lines.map((l) => `<div class="card"><div class="row between"><b>${esc(l.description)}</b><span class="small muted">${lagosStamp(l.at)}</span></div>
       <div class="small muted" style="margin-top:4px">${esc(l.status)}${l.reference ? ' · ' + esc(l.reference) : ''}</div>
-      ${l.details ? `<div class="small muted">${l.details.price_kobo != null ? 'Price ' + naira(l.details.price_kobo) : ''}${l.details.paystack_fee_kobo ? ' · Paystack fee −' + naira(l.details.paystack_fee_kobo) : ''}${l.details.trimslot_charge_kobo ? ' · TrimSlot charge −' + naira(l.details.trimslot_charge_kobo) : ''}${l.details.commission_taken_kobo ? ' · Commission taken −' + naira(l.details.commission_taken_kobo) : ''}</div>` : ''}
+      ${l.details ? `<div class="small muted">${l.details.price_kobo != null ? 'Price ' + naira(l.details.price_kobo) : ''}${l.details.paystack_fee_kobo ? ' · Paystack fee −' + naira(l.details.paystack_fee_kobo) : ''}${l.details.trimslot_charge_kobo ? ' · TrimSlot charge −' + naira(l.details.trimslot_charge_kobo) : ''}${l.details.commission_taken_kobo ? ' · Commission taken −' + naira(l.details.commission_taken_kobo) : ''}${l.details.commission_owed_kobo ? ' · Commission owed ' + naira(l.details.commission_owed_kobo) : ''}</div>` : ''}
       <div class="row between" style="margin-top:4px"><span class="small muted">${l.balance_kobo == null ? 'Not money in your account' : 'Balance ' + naira(l.balance_kobo)}</span><b>${l.in_kobo ? '+' + naira(l.in_kobo) : l.out_kobo ? '−' + naira(l.out_kobo) : ''}</b></div></div>`).join('') : '<div class="empty"><b>No payments yet</b></div>'}
     <h2>Entries</h2>${r.entries.length ? r.entries.map((e) => `<div class="card"><div class="row between"><b>${e.kind === 'ADJUSTMENT' ? 'Adjustment' : e.booking_id ? `<a href="#/b/${e.booking_id}">Booking #${e.booking_id}</a>` : 'Commission'}</b><span class="badge ${st[e.status][0]}">${st[e.status][1]}</span></div>
       <div class="row between" style="margin-top:4px"><span class="small muted">${esc(e.note || '')}</span><b>${naira(e.amount_kobo)}</b></div>

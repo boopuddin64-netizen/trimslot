@@ -1,5 +1,6 @@
 import { queuedRefundsKobo, startTopUp } from './debtPayments';
 import { barberStatement } from './barberStatement';
+import { barberBankSettlements } from './barberSettlements';
 import { z } from 'zod';
 import express, { NextFunction, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
@@ -695,6 +696,7 @@ export function createApp(db: Db) {
   /** A payment link for the queued refunds. The money goes into this barber's own subaccount. */
   barberR.post('/top-up', wrap(async (req, res) => res.json(await startTopUp(db, bid(req)))));
   barberR.get('/statement', wrap(async (req, res) => res.json(await barberStatement(db, bid(req)))));
+  barberR.get('/settlements', wrap(async (req, res) => res.json(await barberBankSettlements(db, bid(req)))));
 
   barberR.get('/ledger', wrap(async (req, res) => {
     const st = await getSettings(db); const id = bid(req);
