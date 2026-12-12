@@ -376,22 +376,39 @@ Weekly metrics: new customers/barbers; barber verification; Add Your Barber succ
 
 Do not enable Stage 2 automatically after one month. Review usage, defects, support capacity and finance readiness first.
 
-### Stage 2 — online payment gate
-- [ ] Stage 1 stability and support metrics reviewed.
-- [ ] Paystack test-mode initialization, callback, webhook, verification, duplicate webhook, timeout, mismatch, failure and refund/reconciliation pass.
-- [ ] Amount, currency, split, fee and settlement independently reconciled.
-- [ ] No charge without explicit customer confirmation.
-- [ ] Receipt and ledger reconcile with provider.
-- [ ] Finance/admin permissions reviewed.
-- [ ] Security review, rollback plan and explicit release approval.
+### QA Stage 2 — Paystack test-key purchase and charge testing
+- [ ] Run only in an isolated QA environment with a separate test database and test accounts.
+- [ ] Configure Paystack test keys only; verify that no live key is available to this environment.
+- [ ] Test online booking checkout initialization, customer confirmation, test charges, callback, webhook signature, server-side verification, duplicate/replayed webhooks, timeouts, failures, amount/currency mismatches and idempotency.
+- [ ] Test paid plan purchase, checkout, activation, entitlement/session balance, expiry and failed/abandoned purchase.
+- [ ] Verify receipts, notifications, payment records and test-mode ledger calculations.
+- [ ] Do not test refunds or settlement with the test key. These test transactions do not represent real-money refund or settlement evidence.
+- [ ] Record test references and reconcile the results against the Paystack test dashboard.
+- [ ] No production feature flag or production payment setting is changed by this QA stage.
 
-### Stage 3 — planned purchases gate
-- [ ] Plan catalogue, eligibility and pricing approved.
-- [ ] Checkout and activation tested.
-- [ ] Authorization, balance, expiry, renewal and failed payment tested.
-- [ ] Refund/withdrawal/approval state machine tested.
-- [ ] Receipts, audit trail and notifications verified.
-- [ ] Feature flag, rollback plan and explicit release approval.
+### QA Stage 3 — separately approved live-key refund and settlement testing
+- [ ] Begin only after Stage 2 passes and the owner explicitly approves the live-key test.
+- [ ] Use a restricted live-test environment, named testers and controlled real transaction amounts.
+- [ ] Confirm the real charge and recipient allocation before proceeding to any refund or settlement test.
+- [ ] Test actual refunds and settlement/split reconciliation against Paystack records, TrimSlot payment records, barber/platform ledgers and receipts.
+- [ ] Stop immediately on any unexpected amount, fee, recipient, duplicate debit, refund state or settlement discrepancy.
+- [ ] Record evidence and reconcile every real-money movement.
+- [ ] Do not expose live keys to ordinary QA/preview environments or enable general customer online payments as a side effect.
+
+### Production Stage 1 — initial deployment restriction
+- [ ] Pay-on-arrival only.
+- [ ] Online booking payments OFF.
+- [ ] New paid plan purchases OFF.
+- [ ] No live Paystack charges, refunds or settlements initiated by normal customers.
+- [ ] Preserve existing customer/barber records and already-owned plan/credit entitlements.
+- [ ] Keep the payment and plan feature controls disabled until a separate production release is reviewed and explicitly approved.
+
+### Later production stages — incremental enablement
+- [ ] Review Stage 1 stability, support capacity, incidents and financial reconciliation.
+- [ ] Approve online booking payments independently from paid plan purchases.
+- [ ] Enable only the specific feature approved for that release; keep all other payment features disabled.
+- [ ] Use a reviewed deployment, verified rollback path and post-release monitoring.
+- [ ] Do not automatically promote QA test-key or live-key test results into a production feature enablement decision.
 
 ## 18. Final sign-off
 
