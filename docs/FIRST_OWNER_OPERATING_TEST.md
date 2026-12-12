@@ -2,7 +2,7 @@
 
 **Purpose:** Let the owner run TrimSlot through normal customer, barber and admin operations after integrations are configured. This is an operating walkthrough, not a defect-discovery checklist.
 
-**Release profile:** Stage 1 — pay on arrival only, ₦0 TrimSlot charge, no online payment and no new paid plan purchases. Existing customer/barber records and already-owned plan/credit entitlements must remain intact.
+**Release profile:** Initial production Stage 1 — pay on arrival only, ₦0 TrimSlot charge, online payments OFF and no new paid plan purchases. This restriction applies to deployment, not the separate QA payment-integration stages below. Existing customer/barber records and already-owned plan/credit entitlements must remain intact.
 
 **Environment:** Use an isolated QA deployment with its own test database and test credentials. Do not use Production customer accounts or real payment credentials for this run.
 
@@ -143,6 +143,33 @@
 - In-app notifications appear for the intended account and link to the relevant booking or notification page.
 - Push notifications are delivered when VAPID is configured; otherwise in-app notifications continue to work.
 - The scheduled sweep returns HTTP 200 and the heartbeat advances.
+
+## Separate QA payment-integration stages (not part of the initial production release)
+
+These stages run only in an isolated QA environment with test accounts and a separate test database. They do not authorize enabling online payments or paid plans in Production.
+
+### QA payment stage A — Paystack test key
+- [ ] Configure only the Paystack test secret/public keys in the isolated QA environment.
+- [ ] Test booking checkout initialization, customer confirmation, charges, callbacks, webhook signature handling, server-side verification, duplicate/replayed webhooks, failed payments, timeouts and amount/currency mismatches.
+- [ ] Test paid plan purchase, plan checkout, successful activation, failed/abandoned purchase and entitlement/balance updates.
+- [ ] Confirm no live-money movement, live split settlement or real refund is expected or claimed.
+- [ ] Do not run refund tests with the test key; test transactions are not real-money refund evidence.
+- [ ] Record references and reconcile test-mode results in the QA evidence log.
+
+### QA payment stage B — Paystack live key (separately approved)
+- [ ] Keep this stage separate from test-key purchase/charge testing.
+- [ ] Use explicitly approved, controlled real transactions and amounts.
+- [ ] Test real refund handling and settlement/split reconciliation only when the owner authorizes the live-key test.
+- [ ] Verify provider records, TrimSlot payment records, barber/platform ledger balances and receipts.
+- [ ] Stop immediately on any unexpected amount, recipient, fee, duplicate debit or settlement discrepancy.
+- [ ] Do not use live keys in ordinary QA or preview environments; restrict them to the controlled live-payment test environment.
+
+### Initial Production Stage 1 — release restriction
+- [ ] Pay-on-arrival only.
+- [ ] Online booking payments disabled.
+- [ ] Paid plan purchases disabled.
+- [ ] No live Paystack charge, refund or settlement initiated.
+- [ ] Any later enablement requires a separate reviewed release and explicit owner approval.
 
 ## Owner sign-off
 
