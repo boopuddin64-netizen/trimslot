@@ -366,7 +366,7 @@ async function home() {
 let pal = null;
 const NAV = GROUPS.flatMap(([g, items]) => items.map(([k, l]) => ({ k, label: l, group: g || 'Home' })));
 function openPalette() {
-  if (pal || !getKey()) return;
+  if (pal || !adminSession) return;
   const el = document.createElement('div'); el.className = 'pal'; el.innerHTML = `<div class="palbox" role="dialog" aria-modal="true" aria-label="Command palette"><input id="palq" type="text" placeholder="Search people, shops, bookings or payments, or go to a page" autocomplete="off" spellcheck="false" aria-label="Command palette"><div id="palr" class="palr" role="listbox"></div><div class="palh"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div>`;
   document.body.appendChild(el); pal = el;
   const input = $('#palq', el), out = $('#palr', el); let items = [], idx = 0, seq = 0;
