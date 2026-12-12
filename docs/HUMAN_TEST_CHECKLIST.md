@@ -13,7 +13,7 @@
 ## 1. Readiness gate — before testers begin
 
 Owner/technical lead confirms:
-- [ ] Test URL and database are isolated from Production.
+- [ ] Test URL and database are isolated from Production. The current Vercel Preview has no branch-specific database or Paystack test-key configuration; do not use it for payment testing until an isolated QA environment is configured.
 - [ ] Paystack test key is used only for test-mode checks; live key is not present in the test environment.
 - [ ] Email verification can send a real OTP to an owner-controlled inbox.
 - [ ] Supabase is active and the app health check passes.
@@ -63,7 +63,7 @@ Owner/technical lead confirms:
 - [ ] Review booking/payment status and receipt.
 - [ ] Review plan purchase/approval records during the test-key stage.
 - [ ] Confirm important admin actions are recorded in the audit history.
-- [ ] Confirm Stage 1 production controls can be set to pay-on-arrival only, with online payments and new paid plan purchases disabled.
+- [ ] Read-only confirm the Stage 1 release configuration is pay-on-arrival only, with online payments and new paid plan purchases disabled. Do not change production settings during testing.
 
 ## 5. Paystack QA — Stage A: test key only
 
