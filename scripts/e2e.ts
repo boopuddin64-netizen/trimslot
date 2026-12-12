@@ -55,7 +55,7 @@ function check(name: string, cond: boolean, extra?: unknown) { n++; if (!cond) b
 
   // Barbers are not listed. A customer reaches a shop only through its private link (or a past booking).
   const shareCode: string = (await mike.call('GET', '/api/barber/share')).json.code;
-  check('barber has a private share code', /^[a-f0-9]{12,32}$/.test(shareCode), shareCode);
+  check('barber has a 7-character uppercase alphanumeric share code', /^[A-Z0-9]{7}$/.test(shareCode), shareCode);
   check('there is no public barber list (401 for guests, empty for a new customer)', (await anon.call('GET', '/api/barbers')).status === 401 && (await cust.call('GET', '/api/barbers')).json.barbers.length === 0);
   const linkPeek = await anon.call('GET', '/api/b/' + shareCode);
   check('a guest can open the link and sees the shop (no booking yet)', linkPeek.status === 200 && linkPeek.json.share.can_add === false && linkPeek.json.services.length > 0, linkPeek.json?.error);
