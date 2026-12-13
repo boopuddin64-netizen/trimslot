@@ -13,7 +13,7 @@ async function loadAv(el) {
   el.dataset.avd = '1';
   try {
     const key = el.dataset.v;
-    if (!blobs.has(key)) blobs.set(key, fetch('/api/admin/avatars/' + el.dataset.av, { headers: { Authorization: 'Bearer ' + getKey() } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('no photo')))).then((b) => URL.createObjectURL(b)));
+    if (!blobs.has(key)) blobs.set(key, fetch('/api/admin/avatars/' + el.dataset.av, { credentials: 'same-origin' }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('no photo')))).then((b) => URL.createObjectURL(b)));
     const u = await blobs.get(key);
     el.style.backgroundImage = `url("${u}")`; el.classList.add('has');
   } catch { /* keep the initials */ }
@@ -38,7 +38,7 @@ let alertsUnread = 0;
 const _drawNav = drawNav;
 drawNav = function (cur) { _drawNav(cur); if (alertsUnread > 0) { const a = $('#nav a[href="#/alerts"]'); if (a && !a.querySelector('.cnt')) a.insertAdjacentHTML('beforeend', `<span class="cnt">${alertsUnread}</span>`); } };
 async function pollUnread() {
-  if (!getKey()) return;
+  if (!adminSession) return;
   try { const r = await api('/alerts/unread'); if (r.unread !== alertsUnread) { alertsUnread = r.unread; const cur = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0]; drawNav(cur === 'overview' ? 'home' : cur); } } catch { /* offline or signed out */ }
 }
 setInterval(pollUnread, 60000); setTimeout(pollUnread, 1500);

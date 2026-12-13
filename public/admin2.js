@@ -32,7 +32,7 @@ function formModal(o) {
 const REASON = (label, ph) => ({ name: 'reason', label: label || 'Reason (saved in the audit log)', type: 'textarea', required: true, ph: ph || 'Why are you doing this?' });
 const post = (p, body) => api(p, { method: 'POST', body: body || {} });
 async function downloadCsv(path, name) {
-  const r = await fetch('/api/admin' + path, { headers: { Authorization: 'Bearer ' + getKey() } });
+  const r = await fetch('/api/admin' + path, { credentials: 'same-origin' });
   if (!r.ok) throw userError('Export failed');
   const url = URL.createObjectURL(await r.blob()); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

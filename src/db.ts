@@ -134,7 +134,12 @@ export function migrationsDir(): string {
  * transaction-scoped advisory lock (safe with Supabase's transaction pooler and with concurrent deploys).
  */
 export async function migrate(db: Db, dir = migrationsDir()): Promise<string[]> {
-  await db.query(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  // The table is created under the same lock as the migrations. Two migrators running at once could otherwise race on
+  // CREATE TABLE IF NOT EXISTS and one would fail with a duplicate pg_type error.
+  await db.tx(async (t) => {
+    await t.query('SELECT pg_advisory_xact_lock(727274)');
+    await t.query(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  });
   const files = fs.readdirSync(dir).filter((f) => /^\d+.*\.sql$/.test(f)).sort();
   const applied: string[] = [];
   for (const f of files) {
