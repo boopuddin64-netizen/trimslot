@@ -641,9 +641,12 @@ export function createApp(db: Db) {
         const r = await processReference(db, reference);
         result = r.result === 'unverified' ? 'checked' : r.result; bookingId = r.booking_id; planId = r.plan_purchase_id;   // Paystack gave no final answer: the page says "not told us yet", never "did not go through"
         await recordPaymentEvent(db, { source: 'CALLBACK', eventType: 'callback', reference, signatureValid: null, payload: JSON.stringify(req.query), result: r.result }).catch(() => {});
+        // Analytics: outcome only (no reference, names or amounts).
+        posthogLogs.info('payment_result', { result: r.result, for: r.plan_purchase_id ? 'plan' : 'booking' });
       } catch (e: any) {
         // Paystack (or our database) hiccuped. The customer must still land on their booking, which asks again by itself; never a bare error page.
         logger.warn('payment_callback_failed', { reference, err: String(e?.message).slice(0, 160) });
+        posthogLogs.error('payment_callback_failed', { stage: 'callback' });
         result = 'checked'; bookingId = bookingIdFromReference(reference) ?? undefined; planId = planIdFromReference(reference) ?? undefined;
       }
     }
