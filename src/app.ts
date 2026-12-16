@@ -181,8 +181,9 @@ async function decorate(db: Db,  b: BookingRow, opts: { forBarber?: boolean; que
     if (st.feature_reviews) { const rv = await db.maybeOne<any>('SELECT rating, comment, reply FROM reviews WHERE booking_id=$1', [b.id]); out.review = rv ?? null; out.can_review = !rv; }
   }
   if (opts.forBarber) {
-    const c = await db.one('SELECT id, name, phone, email, avatar_url FROM users WHERE id=$1', [b.customer_id]);
-    out.customer = { id: c.id, name: c.name, phone: c.phone, email: c.email, avatar_url: c.avatar_url ?? null };
+    const c = await db.one('SELECT id, name, phone, avatar_url FROM users WHERE id=$1', [b.customer_id]);
+    // Contact privacy: barbers receive only the customer's phone number, never their email.
+    out.customer = { id: c.id, name: c.name, phone: c.phone, avatar_url: c.avatar_url ?? null };
     const pl = phoneLinks(c.phone); if (pl) { out.customer.tel_url = pl.tel; out.customer.whatsapp_url = pl.whatsapp; }
     const st = await getSettingsCached(db);
     if (st.feature_reliability && ['CONFIRMED', 'ARRIVED', 'IN_SERVICE'].includes(b.status)) out.customer.reliability = await reliabilityFor(db, b.customer_id);
