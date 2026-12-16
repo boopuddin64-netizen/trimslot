@@ -166,8 +166,14 @@ test('customer avatar: upload (JPEG only by content), shown to me and to a barbe
     assert.equal((await fetch(s.base + url, { headers: B })).status, 404, 'a barber with no booking/waitlist link cannot see it');
     await createBooking(s.db, me.id, { barber_id: s.barberId, service_id: s.serviceIds[0], date: WED, time: '12:00', payment_option: 'ON_ARRIVAL' });
     assert.equal((await fetch(s.base + url, { headers: B })).status, 200, 'a barber with a booking can');
-    const cust = (await s.j('/api/barber/customers', { headers: B })).body.customers.find((c: any) => c.id === me.id);
+    const custList = (await s.j('/api/barber/customers', { headers: B })).body.customers;
+    const cust = custList.find((c: any) => c.id === me.id);
     assert.equal(cust.avatar_url, url);
+    assert.equal(cust.phone, me.phone);
+    assert.equal(Object.hasOwn(cust, 'email'), false, 'barber customer list must not expose email');
+    const custDetail = (await s.j(`/api/barber/customers/${me.id}`, { headers: B })).body.customer;
+    assert.equal(custDetail.phone, me.phone);
+    assert.equal(Object.hasOwn(custDetail, 'email'), false, 'barber customer detail must not expose email');
     assert.equal((await fetch(s.base + '/api/admin/avatars/' + me.id, { headers: s.A })).status, 200);
     assert.equal((await s.j(`/api/admin/users/${me.id}/avatar/remove`, { method: 'POST', headers: s.A, body: {} })).status, 400, 'reason needed');
     assert.equal((await s.j(`/api/admin/users/${me.id}/avatar/remove`, { method: 'POST', headers: s.A, body: { reason: 'Not a face photo' } })).status, 200);
