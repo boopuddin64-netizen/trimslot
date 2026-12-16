@@ -1926,7 +1926,7 @@ async function customerList() {
   app.innerHTML = `<h1>Customers</h1><input id="q" type="search" placeholder="Search name, phone or email" autocomplete="off"><div id="list" style="margin-top:10px"></div>`;
   const load = async () => {
     const r = await api('/barber/customers?q=' + encodeURIComponent($('#q').value));
-    $('#list').innerHTML = (r.customers.length ? clist(r.customers.map((c) => crowA({ t: cav(c) + esc(c.name), m: esc([c.phone || c.email, c.last_visit ? 'last ' + dateLabel(c.last_visit) : 'no visits yet'].filter(Boolean).join(' · ')), r: c.total_visits + ' visit' + (c.total_visits === 1 ? '' : 's') }, '#/customers/' + c.id))) : '') || '<p class="muted center">No customers found.</p>';
+    $('#list').innerHTML = (r.customers.length ? clist(r.customers.map((c) => crowA({ t: cav(c) + esc(c.name), m: esc([c.phone, c.last_visit ? 'last ' + dateLabel(c.last_visit) : 'no visits yet'].filter(Boolean).join(' · ')), r: c.total_visits + ' visit' + (c.total_visits === 1 ? '' : 's') }, '#/customers/' + c.id))) : '') || '<p class="muted center">No customers found.</p>';
   };
   let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 200); };
   load();
@@ -1934,7 +1934,7 @@ async function customerList() {
 async function customerProfile(id) {
   const r = await api('/barber/customers/' + id);
   const c = r.customer;
-  app.innerHTML = `<a href="#/customers" class="back">${ic('back', 'sm')} Customers</a><div class="card"><h1 style="margin:0;display:flex;align-items:center;gap:10px">${cav(c, 'lg')}${esc(c.name)}</h1><div class="muted">${esc(c.phone || '')} ${esc(c.email || '')}</div><hr>
+  app.innerHTML = `<a href="#/customers" class="back">${ic('back', 'sm')} Customers</a><div class="card"><h1 style="margin:0;display:flex;align-items:center;gap:10px">${cav(c, 'lg')}${esc(c.name)}</h1><div class="muted">${esc(c.phone || '')}</div><hr>
     <div class="row between center"><div class="grow"><div style="font-size:26px;font-weight:800">${c.total_visits}</div><div class="small muted">Visits</div></div><div class="grow"><div style="font-size:16px;font-weight:800;padding:5px 0">${c.last_visit ? dateLabel(c.last_visit) : '—'}</div><div class="small muted">Last visit</div></div><div class="grow"><div style="font-size:16px;font-weight:800;padding:5px 0">${naira(c.total_spent_kobo)}</div><div class="small muted">Spent</div></div></div>
     ${c.no_shows ? `<div class="small" style="color:var(--red);margin-top:8px">${c.no_shows} no-show${c.no_shows > 1 ? 's' : ''}</div>` : ''}</div>
     ${r.insights && r.insights.reliability ? `<div style="margin-top:8px">${relBadge(r.insights.reliability)} <span class="small muted">${r.insights.reliability.completed} completed · ${r.insights.reliability.no_shows} no-show${r.insights.reliability.no_shows === 1 ? '' : 's'}</span></div>` : ''}
