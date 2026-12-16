@@ -917,21 +917,21 @@ export function createApp(db: Db) {
   barberR.get('/customers', wrap(async (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase();
     const rows = await db.many(`
-      SELECT u.id, u.name, u.phone, u.email, u.avatar_url,
+      SELECT u.id, u.name, u.phone, u.avatar_url,
         COUNT(*) FILTER (WHERE b.status='COMPLETED')::int AS total_visits,
         MAX(b.date) FILTER (WHERE b.status='COMPLETED') AS last_visit,
         COUNT(*)::int AS total_bookings
       FROM bookings b JOIN users u ON u.id=b.customer_id
       WHERE b.barber_id=$1 AND ${barberVisible('b')}
       GROUP BY u.id ORDER BY MAX(b.date) FILTER (WHERE b.status='COMPLETED') DESC NULLS LAST, u.name`, [bid(req)]);
-    const filtered = q ? rows.filter((r) => `${r.name} ${r.phone ?? ''} ${r.email ?? ''}`.toLowerCase().includes(q)) : rows;
+    const filtered = q ? rows.filter((r) => `${r.name} ${r.phone ?? ''}`.toLowerCase().includes(q)) : rows;
     res.json({ customers: filtered });
   }));
   barberR.get('/customers/:id', wrap(async (req, res) => {
     const cid = Number(req.params.id);
     const has = Number.isInteger(cid) ? await db.maybeOne(`SELECT 1 FROM bookings WHERE barber_id=$1 AND customer_id=$2 AND ${barberVisible()} LIMIT 1`, [bid(req), cid]) : undefined;
     if (!has) throw notFound('We could not find that customer.'); // barbers only see their own customers
-    const u = await db.one('SELECT id, name, phone, email, avatar_url, created_at FROM users WHERE id=$1', [cid]);
+    const u = await db.one('SELECT id, name, phone, avatar_url, created_at FROM users WHERE id=$1', [cid]);
     const hist = await db.many<BookingRow>(`SELECT * FROM bookings WHERE barber_id=$1 AND customer_id=$2 AND ${barberVisible()} ORDER BY date DESC, start_min DESC`, [bid(req), cid]);
     const completed = hist.filter((h) => h.status === 'COMPLETED');
     const taken = await commissionTakenMap(db, hist.map((h) => h.id));
