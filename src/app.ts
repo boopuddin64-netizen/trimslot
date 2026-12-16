@@ -126,7 +126,7 @@ async function decorate(db: Db,  b: BookingRow, opts: { forBarber?: boolean; que
   // The barber's number is shared with the customer ONLY while a paid booking is upcoming (confirmed or arrived) - never in the directory, share-link page or other states.
   if (!opts.forBarber && b.payment_status === 'PAID' && ['CONFIRMED', 'ARRIVED'].includes(b.status)) {
     const links = phoneLinks(barber?.barber_phone);
-    if (links) out.barber_contact = { name: barber.barber_name, phone: barber.barber_phone, tel_url: links.tel, whatsapp_url: links.whatsapp };
+    if (links) out.barber_contact = { name: barber.barber_name, phone: barber.barber_phone, whatsapp_url: links.whatsapp };
   }
   // Money lines. Customer: price + booking fee = what they pay. Barber: their Paystack share and the platform charge come out of the payout.
   if (b.payment_option === 'ONLINE') {
@@ -184,7 +184,7 @@ async function decorate(db: Db,  b: BookingRow, opts: { forBarber?: boolean; que
     const c = await db.one('SELECT id, name, phone, avatar_url FROM users WHERE id=$1', [b.customer_id]);
     // Contact privacy: barbers receive only the customer's phone number, never their email.
     out.customer = { id: c.id, name: c.name, phone: c.phone, avatar_url: c.avatar_url ?? null };
-    const pl = phoneLinks(c.phone); if (pl) { out.customer.tel_url = pl.tel; out.customer.whatsapp_url = pl.whatsapp; }
+    const pl = phoneLinks(c.phone); if (pl) out.customer.whatsapp_url = pl.whatsapp;
     const st = await getSettingsCached(db);
     if (st.feature_reliability && ['CONFIRMED', 'ARRIVED', 'IN_SERVICE'].includes(b.status)) out.customer.reliability = await reliabilityFor(db, b.customer_id);
     if (st.feature_barber_notes && ['CONFIRMED', 'ARRIVED', 'IN_SERVICE'].includes(b.status)) { const ins = await getCustomerInsights(db, b.barber_id, b.customer_id); out.customer.note = ins.note || null; out.customer.usual = ins.usual || null; }
@@ -932,11 +932,12 @@ export function createApp(db: Db) {
     const has = Number.isInteger(cid) ? await db.maybeOne(`SELECT 1 FROM bookings WHERE barber_id=$1 AND customer_id=$2 AND ${barberVisible()} LIMIT 1`, [bid(req), cid]) : undefined;
     if (!has) throw notFound('We could not find that customer.'); // barbers only see their own customers
     const u = await db.one('SELECT id, name, phone, avatar_url, created_at FROM users WHERE id=$1', [cid]);
+    const contact = phoneLinks(u.phone);
     const hist = await db.many<BookingRow>(`SELECT * FROM bookings WHERE barber_id=$1 AND customer_id=$2 AND ${barberVisible()} ORDER BY date DESC, start_min DESC`, [bid(req), cid]);
     const completed = hist.filter((h) => h.status === 'COMPLETED');
     const taken = await commissionTakenMap(db, hist.map((h) => h.id));
     res.json({
-      customer: { ...u, total_visits: completed.length, last_visit: completed[0]?.date ?? null, no_shows: hist.filter((h) => h.status === 'NO_SHOW').length, total_spent_kobo: completed.reduce((a, b) => a + b.price_kobo, 0) },
+      customer: { ...u, whatsapp_url: contact?.whatsapp ?? null, total_visits: completed.length, last_visit: completed[0]?.date ?? null, no_shows: hist.filter((h) => h.status === 'NO_SHOW').length, total_spent_kobo: completed.reduce((a, b) => a + b.price_kobo, 0) },
       insights: await getCustomerInsights(db, bid(req), cid),
       bookings: await Promise.all(hist.map((b) => decorate(db, b, { forBarber: true, memo: newMemo(), taken }))),
     });
