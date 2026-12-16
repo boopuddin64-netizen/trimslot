@@ -173,6 +173,7 @@ test('customer avatar: upload (JPEG only by content), shown to me and to a barbe
     assert.equal(Object.hasOwn(cust, 'email'), false, 'barber customer list must not expose email');
     const custDetail = (await s.j(`/api/barber/customers/${me.id}`, { headers: B })).body.customer;
     assert.equal(custDetail.phone, me.phone);
+    assert.ok(custDetail.whatsapp_url?.startsWith('https://wa.me/'));
     assert.equal(Object.hasOwn(custDetail, 'email'), false, 'barber customer detail must not expose email');
     assert.equal((await fetch(s.base + '/api/admin/avatars/' + me.id, { headers: s.A })).status, 200);
     assert.equal((await s.j(`/api/admin/users/${me.id}/avatar/remove`, { method: 'POST', headers: s.A, body: {} })).status, 400, 'reason needed');
