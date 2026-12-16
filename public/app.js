@@ -1617,7 +1617,7 @@ async function confirmReturn(kind, id, title) {
   }
   return last ? last.result : 'not_paid';
 }
-/** Call + WhatsApp buttons. `c` has tel_url / whatsapp_url from the server (links are built there). */
+/** WhatsApp-only contact action. The server builds the contact URL from the stored phone number. */
 const helpHtml = (b) => {
   const h = b.help;
   if (h && h.status === 'OPEN') return `<div class="${h.escalated ? 'warn' : 'info'} small notice" id="helpstatus">${ic('clock', 'sm')}<div><b>${h.escalated ? 'Your barber has not answered yet.' : 'We told your barber. Waiting for an answer.'}</b><div>${h.escalated ? 'We told the TrimSlot team. They will help you. You can also call your barber.' : 'You can also call your barber.'}</div><div class="muted">You wrote: “${esc(h.note)}”</div></div></div>`;
@@ -1902,7 +1902,7 @@ async function barberBooking(id) {
       <div class="small muted" style="margin-top:6px">“Release it” marks the booking as not served: a paid online booking is refunded, and a plan session or credit goes back. “Come later” tells the customer you will wait.</div></div></div>` : '';
   app.innerHTML = `<a href="#/today" class="back" id="goback">${ic('back', 'sm')} Back</a>${helpCard}
     <div class="card"><div class="row between"><h1 style="margin:0;font-size:20px;display:flex;align-items:center;gap:10px">${cav(b.customer, 'lg')}${esc(b.customer.name)}</h1>${statusBadge(b.status)}</div>
-      <div class="muted small">${esc(b.customer.phone || '')} ${esc(b.customer.email || '')}</div>${contactBtns(b.customer)}<hr>
+      <div class="muted small">${esc(b.customer.phone || '')}</div>${contactBtns(b.customer)}<hr>
       <div class="row between"><b>${esc(b.service_name)}</b><b>${naira(b.price_kobo)}</b></div>
       <div class="small muted">${dateLabel(b.date)} · ${esc(b.start_label)} · ${b.duration_min} min</div>${barberMoney(b)}<div style="margin-top:6px">${payBadge(b)} <span class="small muted">${b.paid_via ? 'via ' + esc(b.paid_via) : ''}</span></div>
       ${b.payment_option === 'PLAN' ? `<div class="small" style="margin-top:6px">${ic('ticket', 'sm')} The customer used a <b>plan session</b>. Nothing to collect.</div>` : b.payment_option === 'CREDIT' ? `<div class="small" style="margin-top:6px">${ic('ticket', 'sm')} The customer used a <b>session credit</b>. Nothing to collect.</div>` : ''}
