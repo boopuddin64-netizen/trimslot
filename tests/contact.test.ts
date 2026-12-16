@@ -32,6 +32,7 @@ test('contact barber: phone is shown to the customer only when paid and CONFIRME
     assert.equal(paid.json.booking.status, 'CONFIRMED');
     assert.equal(paid.json.booking.barber_contact.tel_url, 'tel:+2348031234567');
     assert.equal(paid.json.booking.barber_contact.whatsapp_url, 'https://wa.me/2348031234567');
+    assert.doesNotMatch(paid.text, /mike@trimslot\.demo/i, 'barber email must never be exposed to the customer');
     // other states: arrived keeps it, cancelled/completed removes it
     await c.db.query(`UPDATE bookings SET status='COMPLETED' WHERE id=$1`, [o.json.booking.id]);
     const done = await c.call('GET', `/api/bookings/${o.json.booking.id}`, undefined, cc);
@@ -43,6 +44,8 @@ test('contact barber: phone is shown to the customer only when paid and CONFIRME
     const bb = await c.call('GET', `/api/barber/bookings/${a.json.booking.id}`, undefined, mk);
     assert.equal(bb.json.booking.customer.tel_url, 'tel:+2348055550001');
     assert.equal(bb.json.booking.customer.whatsapp_url, 'https://wa.me/2348055550001');
+    assert.equal(Object.hasOwn(bb.json.booking.customer, 'email'), false, 'customer email must not be exposed to the barber');
+    assert.doesNotMatch(bb.text, /chidi@trimslot\.demo/i, 'customer email must never appear in barber booking payload');
   } finally { c.close(); }
 });
 
