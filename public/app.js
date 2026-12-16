@@ -1620,7 +1620,7 @@ async function confirmReturn(kind, id, title) {
 /** WhatsApp-only contact action. The server builds the contact URL from the stored phone number. */
 const helpHtml = (b) => {
   const h = b.help;
-  if (h && h.status === 'OPEN') return `<div class="${h.escalated ? 'warn' : 'info'} small notice" id="helpstatus">${ic('clock', 'sm')}<div><b>${h.escalated ? 'Your barber has not answered yet.' : 'We told your barber. Waiting for an answer.'}</b><div>${h.escalated ? 'We told the TrimSlot team. They will help you. You can also call your barber.' : 'You can also call your barber.'}</div><div class="muted">You wrote: “${esc(h.note)}”</div></div></div>`;
+  if (h && h.status === 'OPEN') return `<div class="${h.escalated ? 'warn' : 'info'} small notice" id="helpstatus">${ic('clock', 'sm')}<div><b>${h.escalated ? 'Your barber has not answered yet.' : 'We told your barber. Waiting for an answer.'}</b><div>${h.escalated ? 'We told the TrimSlot team. They will help you. You can also message your barber on WhatsApp.' : 'You can also call your barber.'}</div><div class="muted">You wrote: “${esc(h.note)}”</div></div></div>`;
   if (h && h.status === 'COME_LATER') return `<div class="ok small" id="helpstatus">${ic('check', 'sm')} <b>Your barber will wait for you.</b> Come as soon as you can.</div>`;
   if (h && h.status === 'RELEASED') return `<div class="info small notice" id="helpstatus">${ic('check', 'sm')}<div><b>Your barber released this booking.</b> See below what happens with your money.</div></div>`;
   if (b.can_ask_help) return `<div class="card" id="helpbox"><b>Emergency, please help</b><p class="small muted" style="margin:4px 0 8px">Use this only if something urgent came up. Your barber gets an urgent message. Your barber decides.</p><textarea id="helpnote" rows="2" maxlength="200" placeholder="What happened? (a few words)"></textarea><div class="btns" style="margin-top:8px"><button class="btn sm red" id="helpsend">Send to my barber</button></div></div>`;
@@ -1923,7 +1923,7 @@ async function barberBooking(id) {
 
 /* ---------- barber: customers ---------- */
 async function customerList() {
-  app.innerHTML = `<h1>Customers</h1><input id="q" type="search" placeholder="Search name, phone or email" autocomplete="off"><div id="list" style="margin-top:10px"></div>`;
+  app.innerHTML = `<h1>Customers</h1><input id="q" type="search" placeholder="Search name or phone" autocomplete="off"><div id="list" style="margin-top:10px"></div>`;
   const load = async () => {
     const r = await api('/barber/customers?q=' + encodeURIComponent($('#q').value));
     $('#list').innerHTML = (r.customers.length ? clist(r.customers.map((c) => crowA({ t: cav(c) + esc(c.name), m: esc([c.phone, c.last_visit ? 'last ' + dateLabel(c.last_visit) : 'no visits yet'].filter(Boolean).join(' · ')), r: c.total_visits + ' visit' + (c.total_visits === 1 ? '' : 's') }, '#/customers/' + c.id))) : '') || '<p class="muted center">No customers found.</p>';
