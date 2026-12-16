@@ -30,7 +30,7 @@ test('contact barber: phone is shown to the customer only when paid and CONFIRME
     await c.db.tx((t) => applyVerifiedPayment(t, o.json.booking.id, 'PAYSTACK'));
     const paid = await c.call('GET', `/api/bookings/${o.json.booking.id}`, undefined, cc);
     assert.equal(paid.json.booking.status, 'CONFIRMED');
-    assert.equal(paid.json.booking.barber_contact.tel_url, 'tel:+2348031234567');
+    assert.equal(Object.hasOwn(paid.json.booking.barber_contact, 'tel_url'), false);
     assert.equal(paid.json.booking.barber_contact.whatsapp_url, 'https://wa.me/2348031234567');
     assert.doesNotMatch(paid.text, /mike@trimslot\.demo/i, 'barber email must never be exposed to the customer');
     // other states: arrived keeps it, cancelled/completed removes it
@@ -42,7 +42,7 @@ test('contact barber: phone is shown to the customer only when paid and CONFIRME
     assert.ok(!prof.text.includes('8031234567'), 'directory/profile must not show the barber phone');
     // barber side: customer links
     const bb = await c.call('GET', `/api/barber/bookings/${a.json.booking.id}`, undefined, mk);
-    assert.equal(bb.json.booking.customer.tel_url, 'tel:+2348055550001');
+    assert.equal(Object.hasOwn(bb.json.booking.customer, 'tel_url'), false);
     assert.equal(bb.json.booking.customer.whatsapp_url, 'https://wa.me/2348055550001');
     assert.equal(Object.hasOwn(bb.json.booking.customer, 'email'), false, 'customer email must not be exposed to the barber');
     assert.doesNotMatch(bb.text, /chidi@trimslot\.demo/i, 'customer email must never appear in barber booking payload');
@@ -111,7 +111,7 @@ test('help: only on a locked, paid, upcoming booking; one open request per booki
     const mk = await c.mike();
     const bb = await c.call('GET', `/api/barber/bookings/${id}`, undefined, mk);
     assert.equal(bb.json.booking.help.note, 'My child is sick, I may be late');
-    assert.ok(bb.json.booking.customer.tel_url);
+    assert.equal(Object.hasOwn(bb.json.booking.customer, 'tel_url'), false);
     // pay-on-arrival (not paid) booking cannot use it
     setNow(`${WED}T08:00:00+01:00`);
     const oa = await c.call('POST', '/api/bookings', { barber_id: c.barberId, service_id: c.serviceIds[0], date: WED, time: '12:00', payment_option: 'ON_ARRIVAL' }, cc);
