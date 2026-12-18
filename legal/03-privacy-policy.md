@@ -7,7 +7,7 @@
 <ul>
 <li>We keep your name, your email or phone number, and your bookings and payments.</li>
 <li>Card and bank details go to Paystack. They never reach us.</li>
-<li>The barber you book with can see your name, your contact details and your booking. They also see a label like “Reliable” or “Often misses”.</li>
+<li>The barber you book with can see your name, phone number and booking details. Your email address is private to you and TrimSlot. They also see a label like “Reliable” or “Often misses”.</li>
 <li>We do not sell your data. We do not send marketing today.</li>
 <li>In Profile, you can download your data or delete your account. We keep payment records, but without your name.</li>
 <li>We use one cookie to keep you logged in. We use no advert cookies.</li>
@@ -33,7 +33,7 @@ This policy explains, in plain English, what personal data we collect, why, who 
 | **Barber / shop profile** | Shop name, location (text address), about text, photo, working hours, days off, services and prices, plans you sell, payout account reference, bank name, last 4 digits of your account number, account name, whether the account name was verified | Barbers |
 | **Bookings** | Barber and service, price, date and time, status (confirmed, arrived, completed, cancelled, no-show, not served…), check-in / start / finish times, how it was paid, optional note to the barber, queue position, cancellation and no-show history, and how many times a booking was moved to another time and when | You and the barber |
 | **Help requests** | If you tap the emergency help button on a booking that can no longer be cancelled, the short message you write (up to 200 characters), its status and the times it was sent and answered. The barber sees it. If the barber does not answer in time, our staff get a report that repeats your message. | You |
-| **Contact details shown** | For a confirmed paid booking that has not happened yet, you see the barber's phone number and WhatsApp link, and the barber sees your phone number, so you can reach each other. | You, the barber |
+| **Contact details shown** | For a confirmed paid booking that has not happened yet, you see the barber's phone number and WhatsApp link, and the barber sees your phone number, so you can reach each other. Neither party sees the other's email address. Emails used for account, transaction and service communications remain private to the relevant account holder and TrimSlot. | You, the barber |
 | **E-mail verification** (only if TrimSlot switches it on) | Whether your e-mail is verified and when; for a few minutes, a one-way **hash** of the one-time code we e-mail you (never the code itself), when it expires and how many wrong tries were made. | You, system |
 | **Payments** | Paystack transaction reference, amount, fees, status, refund status; the e-mail we send Paystack for the receipt (yours, or a placeholder address if you have none). **Card and bank-login details are typed into Paystack and never reach us.** We also keep the technical webhook messages Paystack sends us (which may contain payer details such as e-mail, card type, last 4 digits, bank and IP address) as an audit record. | You, Paystack |
 | **My barbers** (customers) | The list of barbers you added, opened through their private link, or booked, and when. A barber's private link and QR code let anyone who has them see the shop's public profile (shop name, photo, services, prices, hours, ratings, plans); barbers are not listed to the public otherwise. Barbers can make a new link at any time. | You, the barber's link |
@@ -69,7 +69,7 @@ We do **not** knowingly collect sensitive personal data (such as health, biometr
 
 ## 4. Who we share it with
 
-* **The barber you book with** sees your name, phone/e-mail, booking details, your reliability label and your history *with them*. Barbers are independent controllers of what they receive and must handle it under the Barber Agreement and NDPA.
+* **The barber you book with** sees your name, phone number, booking details, your reliability label and your history *with them*. The barber does not receive your email address. Barbers are independent controllers of the information they receive and must handle it under the Barber Agreement and NDPA.
 * **Customers** see a barber's shop profile, photo, services, hours, reviews and replies.
 * **Our service providers (processors)** — we use them only to run the service:
   * **Paystack** (Paystack Payments Limited / Stripe group) — card and bank payments, refunds, barber payouts and verification of bank account names. Paystack also has its own legal duties and acts as an independent controller for its own purposes (fraud, compliance); see its privacy notice.
