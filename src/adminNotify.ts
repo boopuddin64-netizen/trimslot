@@ -21,6 +21,8 @@ export const ADMIN_EVENTS = {
   PAYMENT_MISMATCH: { label: 'A payment did not match its booking (staff must check)', defaults: { in_app: true, push: true } },
   HELP_UNANSWERED: { label: 'A customer asked a barber for urgent help and nobody answered (staff must step in)', defaults: { in_app: true, push: true } },
   DELETION_REQUEST: { label: 'A user wants to delete their account (an admin must check)', defaults: { in_app: true, push: false } },
+  NEW_BARBER: { label: 'A new barber signed up and needs approval', defaults: { in_app: true, push: true } },
+  NEW_CUSTOMER: { label: 'A new customer signed up', defaults: { in_app: true, push: true } },
 } as const;
 export type AdminEvent = keyof typeof ADMIN_EVENTS;
 const isEvent = (e: string): e is AdminEvent => e in ADMIN_EVENTS;

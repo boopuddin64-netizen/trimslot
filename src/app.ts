@@ -47,7 +47,7 @@ import { etaFrom, barberDelay, getCustomerInsights, ratingSummary, reliabilityFo
 import { getSettingsCached } from './plans';
 import { runSweep } from './sweep';
 import { registerRefundAdmin } from './refundFlow';
-import { registerAdminAlerts } from './adminNotify';
+import { registerAdminAlerts, adminEvent, flushAdminPush } from './adminNotify';
 import { registerAccountData, recordConsent, consentRequired, consentHistory, docsFor } from './accountData';
 import { registerAvatars, avatarUploadHandler, MAX_AVATAR_BYTES } from './avatars';
 import { loadPublicSettings } from './publicSettings';
@@ -402,6 +402,12 @@ export function createApp(db: Db) {
       throw e;
     }
     if (d.role === 'barber') logger.info('barber_signup_pending', { uid: userId });
+    {
+      const who = `${d.name}${d.phone ? ' · ' + d.phone : ''}${d.email ? ' · ' + d.email : ''}`;
+      if (d.role === 'barber') await adminEvent(db, 'NEW_BARBER', 'New barber to approve', `${d.shop_name} (${who}) signed up and is waiting for approval before customers can see the shop. Review it in Barbers.`, { link: '/admin.html#/barbers', refKey: 'signup:' + userId });
+      else await adminEvent(db, 'NEW_CUSTOMER', 'New customer signed up', `${who} created an account.`, { link: '/admin.html#/alerts', refKey: 'signup:' + userId });
+      await flushAdminPush(db).catch(() => {});
+    }
     const u = await db.one('SELECT * FROM users WHERE id=$1', [userId]);
     setAuthCookie(res, signToken(u));
     res.status(201).json({ user: await publicUser(db, u), ...(d.role === 'barber' ? { note: 'We are checking your shop. Customers can see it once we approve it.' } : {}) });
