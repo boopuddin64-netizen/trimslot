@@ -1322,7 +1322,7 @@ async function myBookings() {
   startPoll(myBookings);
 }
 /* Back from Paystack: the redirect lands here before the webhook may have arrived, so we ask the server to verify by reference (a few tries, a few seconds apart) instead of showing a stale "not confirmed". */
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
 const PAY_TERMINAL = ['processed', 'already_processed', 'slot_taken', 'refund_due', 'late_refund', 'duplicate_refund', 'amount_mismatch'];
 /* What to tell the customer after paying. It comes from the booking itself (status + the server's payment_issue), not only from the ?pay= word in the address, so a cancelled booking never says "confirmed" and the refund wording survives the 10-second refresh. */
 const DONE_STATUS = ['CONFIRMED', 'ARRIVED', 'IN_SERVICE', 'COMPLETED'];
@@ -1613,7 +1613,7 @@ async function confirmReturn(kind, id, title) {
       last = await api(kind === 'plan' ? `/plan-purchases/${id}/verify` : `/bookings/${id}/verify`, { method: 'POST' });
       if (PAY_TERMINAL.includes(last.result)) break;
     } catch (e) { last = { result: 'error' }; }
-    await sleep(2000);
+    await waitMs(2000);
   }
   return last ? last.result : 'not_paid';
 }
